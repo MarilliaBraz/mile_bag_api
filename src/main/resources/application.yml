@@ -145,6 +145,11 @@ milebag:
       # real antes de qualquer uso fora de desenvolvimento (politica de uso
       # do servico).
       user-agent: ${MILEBAG_NOMINATIM_USER_AGENT:milebag-api/0.1 (dev@milebag.local)}
+      # Politica do Nominatim publico: no maximo uma consulta por segundo (a busca do endereco faz ate tres).
+      intervalo-minimo: ${MILEBAG_NOMINATIM_INTERVALO:1s}
+    # Endereco oficial do CEP: segunda tentativa quando o mapa nao acha o endereco escrito no BDO (quadra, lote...).
+    cep:
+      base-url: ${MILEBAG_CEP_URL:https://brasilapi.com.br}
     # Mapa impresso na ficha da bagagem encontrada (HU36): os mesmos tiles do mapa do app. Trocar pelo servidor
     # proprio quando houver; o User-Agent identifica a aplicacao (politica de uso do OpenStreetMap).
     tiles:
