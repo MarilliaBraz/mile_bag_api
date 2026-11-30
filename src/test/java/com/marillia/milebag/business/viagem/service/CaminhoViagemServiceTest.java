@@ -25,6 +25,7 @@ import com.marillia.milebag.business.viagem.repository.TrajetoRepository;
 import com.marillia.milebag.core.config.security.AuthenticatedUser;
 import com.marillia.milebag.core.config.security.Papeis;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
+import com.marillia.milebag.core.geo.Coordenada;
 
 /** Frente B1: o caminho ja percorrido na viagem, para desenhar no mapa. */
 @ExtendWith(MockitoExtension.class)
@@ -38,13 +39,15 @@ class CaminhoViagemServiceTest {
     private PosicaoViagemRepository posicaoViagemRepository;
     @Mock
     private TrajetoRepository trajetoRepository;
+    @Mock
+    private SelecaoRotaProvider selecaoRotaProvider;
 
     private CaminhoViagemService service;
     private Trajeto viagem;
 
     @BeforeEach
     void setUp() {
-        service = new CaminhoViagemService(posicaoViagemRepository, trajetoRepository);
+        service = new CaminhoViagemService(posicaoViagemRepository, trajetoRepository, selecaoRotaProvider);
         viagem = new Trajeto(ENTREGA, MOTORISTA, INICIO);
         viagem.setId(UUID.randomUUID());
     }
@@ -78,6 +81,18 @@ class CaminhoViagemServiceTest {
         CaminhoViagemResponse caminho = service.caminho(ENTREGA, usuario(UUID.randomUUID(), Papeis.ADMINISTRADOR_TENANT));
 
         assertThat(caminho.pontos()).hasSize(1);
+    }
+
+    @Test
+    void caminhoTrazODestinoDaEntregaParaOMapaDaEmpresa() {
+        Coordenada destino = new Coordenada(-17.74, -48.62);
+        when(trajetoRepository.findFirstByEntregaIdOrderByDataInicioDesc(ENTREGA)).thenReturn(Optional.of(viagem));
+        when(posicaoViagemRepository.findByTrajetoIdOrderByDataHoraAsc(viagem.getId())).thenReturn(List.of(ponto(0, 8.0)));
+        when(selecaoRotaProvider.buscarDestino(ENTREGA)).thenReturn(Optional.of(destino));
+
+        CaminhoViagemResponse caminho = service.caminho(ENTREGA, usuario(UUID.randomUUID(), Papeis.ADMINISTRADOR_TENANT));
+
+        assertThat(caminho.destino()).isEqualTo(destino);
     }
 
     @Test
