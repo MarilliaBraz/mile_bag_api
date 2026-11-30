@@ -1,11 +1,16 @@
 package com.marillia.milebag.core.geo;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -28,20 +33,74 @@ public class GeocodingClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeocodingClient.class);
 
+    /** O Milebag entrega no Brasil: sem o filtro, "Rua 20, Goiania" podia cair numa rua homonima de outro pais. */
+    private static final String PAIS = "br";
+
     private final RestClient restClient;
     private final NominatimProperties properties;
+    private final ConsultaCepClient consultaCep;
+    private final long intervaloMinimoNanos;
+    /** Fila justa: cada consulta reserva a sua vez e espera fora da trava, sem segurar quem vem depois. */
+    private final ReentrantLock fila = new ReentrantLock(true);
+    private long proximaVagaNanos;
 
-    public GeocodingClient(NominatimProperties properties) {
-        this.properties = properties;
-        this.restClient = RestClient.builder().baseUrl(properties.baseUrl()).build();
+    @Autowired
+    public GeocodingClient(NominatimProperties properties, ConsultaCepClient consultaCep) {
+        this(ClienteHttpMapa.comTempoLimite(properties.baseUrl()), properties, consultaCep, properties.intervaloMinimo());
     }
 
+    GeocodingClient(RestClient.Builder builder, NominatimProperties properties, ConsultaCepClient consultaCep, Duration intervaloMinimo) {
+        this.properties = properties;
+        this.restClient = builder.build();
+        this.consultaCep = consultaCep;
+        this.intervaloMinimoNanos = intervaloMinimo.toNanos();
+        this.proximaVagaNanos = System.nanoTime();
+    }
+
+    /**
+     * Coordenada do endereco de entrega, em ate tres etapas, parando na primeira que o mapa achar: o texto como esta no
+     * BDO; o endereco oficial do CEP, se o CEP for da mesma cidade; e o texto sem quadra, lote, casa e condominio. O
+     * padrao goiano ("rua 20 qd k lt 25 vila morais") so era achado na segunda ou na terceira.
+     */
     public Optional<Coordenada> geocodificar(String endereco) {
+        if (endereco == null || endereco.isBlank()) {
+            return Optional.empty();
+        }
+        EnderecoParaBusca partes = EnderecoParaBusca.de(endereco);
+        Optional<Coordenada> encontrada = buscar(endereco);
+        if (encontrada.isEmpty()) {
+            encontrada = partes.cep()
+                    .flatMap(consultaCep::consultar)
+                    .filter(oficial -> oficial.rua() != null && !oficial.rua().isBlank() && partes.mesmaCidade(oficial.cidade()))
+                    .flatMap(oficial -> buscar(textoDoCep(oficial)));
+        }
+        String limpo = partes.textoLimpo();
+        if (encontrada.isEmpty() && !limpo.isBlank() && !limpo.equalsIgnoreCase(endereco.strip())) {
+            encontrada = buscar(limpo);
+        }
+        if (encontrada.isEmpty()) {
+            // Sem o endereco no log (dado pessoal do passageiro, LGPD).
+            log.warn("Endereco de entrega nao encontrado no mapa em nenhuma etapa (cep informado: {}).", partes.cep().isPresent());
+        }
+        return encontrada;
+    }
+
+    private static String textoDoCep(ConsultaCepClient.EnderecoCep oficial) {
+        return Stream.of(oficial.rua(), oficial.bairro(), oficial.cidade(), oficial.uf())
+                .filter(parte -> parte != null && !parte.isBlank())
+                .collect(Collectors.joining(", "));
+    }
+
+    private Optional<Coordenada> buscar(String consulta) {
+        if (!aguardarVez()) {
+            return Optional.empty();
+        }
         try {
             List<ResultadoNominatim> resultados = restClient.get()
                     .uri(uriBuilder -> uriBuilder.path("/search")
-                            .queryParam("q", endereco)
+                            .queryParam("q", consulta)
                             .queryParam("format", "json")
+                            .queryParam("countrycodes", PAIS)
                             .queryParam("limit", 1)
                             .build())
                     .header(HttpHeaders.USER_AGENT, properties.userAgent())
@@ -56,8 +115,35 @@ public class GeocodingClient {
             ResultadoNominatim resultado = resultados.get(0);
             return Optional.of(new Coordenada(Double.parseDouble(resultado.lat()), Double.parseDouble(resultado.lon())));
         } catch (RestClientException | NumberFormatException e) {
-            log.warn("Falha ao geocodificar endereco via Nominatim: '{}'.", endereco, e);
+            // So o tipo do erro: a mensagem traria a URL com o endereco do passageiro (LGPD).
+            log.warn("Falha ao geocodificar endereco via Nominatim ({}).", e.getClass().getSimpleName());
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Intervalo minimo entre consultas, para todo o sistema (politica do Nominatim): reserva a proxima vaga sob a trava
+     * e espera fora dela. Interrompida, desiste sem consultar - consultar furaria o intervalo.
+     */
+    private boolean aguardarVez() {
+        long minhaVez;
+        fila.lock();
+        try {
+            minhaVez = Math.max(System.nanoTime(), proximaVagaNanos);
+            proximaVagaNanos = minhaVez + intervaloMinimoNanos;
+        } finally {
+            fila.unlock();
+        }
+        long espera = minhaVez - System.nanoTime();
+        if (espera <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(Duration.ofNanos(espera));
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -67,12 +153,16 @@ public class GeocodingClient {
      * recusar (limite de uso) - quem chama nao pode tratar a falha como "outra cidade".
      */
     public Optional<String> cidadeDe(String endereco) {
+        if (!aguardarVez()) {
+            throw new ServicoMapaIndisponivelException(new InterruptedException("Consulta ao mapa interrompida."));
+        }
         try {
             List<ResultadoComEndereco> resultados = restClient.get()
                     .uri(uriBuilder -> uriBuilder.path("/search")
                             .queryParam("q", endereco)
                             .queryParam("format", "json")
                             .queryParam("addressdetails", 1)
+                            .queryParam("countrycodes", PAIS)
                             .queryParam("limit", 1)
                             .build())
                     .header(HttpHeaders.USER_AGENT, properties.userAgent())
@@ -91,7 +181,7 @@ public class GeocodingClient {
             }
             return Optional.empty();
         } catch (RestClientException e) {
-            log.warn("Falha ao descobrir a cidade do endereco via Nominatim: '{}'.", endereco, e);
+            log.warn("Falha ao descobrir a cidade do endereco via Nominatim ({}).", e.getClass().getSimpleName());
             throw new ServicoMapaIndisponivelException(e);
         }
     }
@@ -101,6 +191,9 @@ public class GeocodingClient {
      * pedagio. Vazio se o servico nao achar ou estiver fora: e so informativo, nunca impede gravar a localizacao.
      */
     public Optional<String> cidadeEm(double latitude, double longitude) {
+        if (!aguardarVez()) {
+            return Optional.empty();
+        }
         try {
             ResultadoComEndereco resultado = restClient.get()
                     .uri(uriBuilder -> uriBuilder.path("/reverse")
