@@ -33,10 +33,13 @@ public class CaminhoViagemService {
 
     private final PosicaoViagemRepository posicaoViagemRepository;
     private final TrajetoRepository trajetoRepository;
+    private final SelecaoRotaProvider selecaoRotaProvider;
 
-    public CaminhoViagemService(PosicaoViagemRepository posicaoViagemRepository, TrajetoRepository trajetoRepository) {
+    public CaminhoViagemService(PosicaoViagemRepository posicaoViagemRepository, TrajetoRepository trajetoRepository,
+            SelecaoRotaProvider selecaoRotaProvider) {
         this.posicaoViagemRepository = posicaoViagemRepository;
         this.trajetoRepository = trajetoRepository;
+        this.selecaoRotaProvider = selecaoRotaProvider;
     }
 
     @Transactional(readOnly = true)
@@ -55,7 +58,8 @@ public class CaminhoViagemService {
                 .filter(CaminhoViagemService::precisaoAceitavel)
                 .map(p -> new CaminhoViagemResponse.Ponto(p.getLatitude(), p.getLongitude(), p.getDataHora()))
                 .toList();
-        return new CaminhoViagemResponse(viagem.getStatus() == TrajetoStatus.EM_EXECUCAO, reduzir(pontos));
+        return new CaminhoViagemResponse(viagem.getStatus() == TrajetoStatus.EM_EXECUCAO, reduzir(pontos),
+                selecaoRotaProvider.buscarDestino(entregaId).orElse(null));
     }
 
     /** Fora do motorista da viagem e do administrador da empresa, a viagem "nao existe" (nao revela que ha uma). */
