@@ -22,3 +22,6 @@ tessdata/
 .env
 .env.local
 .env.*.local
+
+# Arquivos de trabalho de ferramentas locais
+claude-security-guidance-*/
