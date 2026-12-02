@@ -256,8 +256,10 @@ class CancelamentoBdoBancoTest {
         UUID id = UUID.randomUUID();
         try (PreparedStatement st = conexao.prepareStatement("""
                 INSERT INTO encaminhamento_entrega (id, bagagem_id, companhia_id, empresa_id, bdo_id, numero_processo, passageiro_nome,
-                                                    endereco, etapa, encaminhado_por, encaminhado_em, atualizado_em)
-                VALUES (?, ?, ?, ?, ?, 'GYNZZ12345', 'Passageiro Teste', 'Rua Teste, 1', 'AGUARDANDO_MOTORISTA', ?, now(), now())
+                                                    endereco, etapa, encaminhado_por, encaminhado_em, atualizado_em,
+                                                    processo_aberto_em)
+                VALUES (?, ?, ?, ?, ?, 'GYNZZ12345', 'Passageiro Teste', 'Rua Teste, 1', 'AGUARDANDO_MOTORISTA', ?, now(), now(),
+                        now())
                 """)) {
             st.setObject(1, id);
             st.setObject(2, bagagem);
