@@ -2,6 +2,7 @@ package com.marillia.milebag.business.bagagemencontrada.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -41,7 +42,7 @@ class PlanilhaBagagensTest {
                 new BagagemEncontradaResponse.Lido(null, null, null, null, null, OrigemLeitura.NENHUMA, CorBagagem.VERMELHA), null,
                 new BagagemEncontradaResponse.Descricao(
                         TipoVolume.MALA_RIGIDA, TamanhoBagagem.M, CorBagagem.VERMELHA, List.of(SinalParticular.FITA, SinalParticular.CADEADO), "Samsonite",
-                        observacoes, "SID-GRU-2026-000002"),
+                        observacoes, new BigDecimal("23.5"), "SID-GRU-2026-000002"),
                 new BagagemEncontradaResponse.Localizacao(null, null, OrigemLocalizacao.NENHUMA),
                 new BagagemEncontradaResponse.AeroportoRegistro("GRU", "Guarulhos", "Guarulhos", "SP", null, null), "Ana Souza",
                 Instant.parse("2026-10-29T17:05:00Z"), Instant.parse("2026-10-29T17:03:00Z"), "/foto", "/qr", null);
@@ -54,10 +55,10 @@ class PlanilhaBagagensTest {
 
         assertThat(csv).startsWith("﻿Tipo;Situação;Número da etiqueta;Código SID;");
         assertThat(linhas).hasSize(3);
-        assertThat(linhas[1]).isEqualTo("Com etiqueta;Registrada;0957123456;;LA;GYN;LA3456;SILVA/MARIA;;;;;;;GRU;192 m;-23,432400;-46,468700;"
+        assertThat(linhas[1]).isEqualTo("Com etiqueta;Registrada;0957123456;;LA;GYN;LA3456;SILVA/MARIA;;;;;;;;GRU;192 m;-23,432400;-46,468700;"
                 + "GPS da foto;29/10/2026 14:05;29/10/2026 14:03;Ana Souza;Entregas Rápidas;GRUZZ12345;A caminho");
         assertThat(linhas[2]).isEqualTo("Sem etiqueta;Registrada;;SID-GRU-2026-000002;;;;;Mala rígida;M (até 70 cm);Vermelha;Fitas, Cadeado;"
-                + "Samsonite;\"Fita verde; na alça\";GRU;;;;Sem localização;29/10/2026 14:05;29/10/2026 14:03;Ana Souza;;;");
+                + "Samsonite;\"Fita verde; na alça\";23,5;GRU;;;;Sem localização;29/10/2026 14:05;29/10/2026 14:03;Ana Souza;;;");
     }
 
     @Test

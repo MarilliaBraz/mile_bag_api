@@ -233,7 +233,7 @@ class EncaminhamentoServiceTest {
         BagagemEncontrada b = BagagemEncontrada.rascunhoSemEtiqueta(
                 funcionario, "tenant/mala.jpg", CorBagagem.VERMELHA, -23.4356, -46.4731, OrigemLocalizacao.APARELHO, "GRU", 800);
         b.setId(UUID.randomUUID());
-        b.registrarDescricao(TipoVolume.MALA_RIGIDA, TamanhoBagagem.M, CorBagagem.VERMELHA, java.util.Set.of(), null, null, "GRU", null,
+        b.registrarDescricao(TipoVolume.MALA_RIGIDA, TamanhoBagagem.M, CorBagagem.VERMELHA, java.util.Set.of(), null, null, null, "GRU", null,
                 "SID-GRU-2026-000002", Instant.now());
         return b;
     }

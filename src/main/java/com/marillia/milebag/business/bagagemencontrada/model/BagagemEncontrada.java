@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.bagagemencontrada.model;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Set;
@@ -108,6 +109,10 @@ public class BagagemEncontrada extends BaseEntity {
 
     private String observacoes;
 
+    /** Peso em kg (opcional): so ajuda a conferir a bagagem sem etiqueta. */
+    @Column(name = "peso_kg")
+    private BigDecimal pesoKg;
+
     @Column(name = "codigo_sid")
     private String codigoSid;
 
@@ -178,13 +183,14 @@ public class BagagemEncontrada extends BaseEntity {
     /** A descricao (RF28) e o codigo SID (RD21), gerado com o aeroporto escolhido. */
     public void registrarDescricao(
             TipoVolume tipoVolume, TamanhoBagagem tamanho, CorBagagem cor, Set<SinalParticular> sinais, String marca, String observacoes,
-            String aeroportoCodigo, Integer distancia, String codigoSid, Instant quando) {
+            BigDecimal pesoKg, String aeroportoCodigo, Integer distancia, String codigoSid, Instant quando) {
         this.tipoVolume = tipoVolume;
         this.tamanho = tamanho;
         this.cor = cor;
         this.sinais = sinais.isEmpty() ? EnumSet.noneOf(SinalParticular.class) : EnumSet.copyOf(sinais);
         this.marca = marca;
         this.observacoes = observacoes;
+        this.pesoKg = pesoKg;
         this.aeroportoCodigo = aeroportoCodigo;
         this.distanciaAeroportoMetros = distancia;
         this.codigoSid = codigoSid;

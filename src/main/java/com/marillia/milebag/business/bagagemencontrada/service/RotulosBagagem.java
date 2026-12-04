@@ -101,6 +101,16 @@ final class RotulosBagagem {
         return instante == null ? "" : DATA_HORA.format(instante);
     }
 
+    /** Peso para a ficha: "23,5 kg"; vazio quando nao foi informado. */
+    static String peso(java.math.BigDecimal kg) {
+        return kg == null ? "" : numero(kg) + " kg";
+    }
+
+    /** Numero com uma casa e virgula decimal, como o Excel em portugues le. */
+    static String numero(java.math.BigDecimal valor) {
+        return String.format(java.util.Locale.of("pt", "BR"), "%.1f", valor);
+    }
+
     static String distancia(Integer metros) {
         if (metros == null) {
             return "";
