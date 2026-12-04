@@ -1,5 +1,7 @@
 package com.marillia.milebag.business.bagagemencontrada.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
@@ -58,6 +60,10 @@ public class BagagemEncontradaService {
     /** Acima disto a tela pede para confirmar o aeroporto sugerido. */
     static final int DISTANCIA_MAXIMA_SUGESTAO_METROS = 50_000;
     /** RD20: 10 digitos do codigo de barras, ou a placa (2 posicoes da companhia + 6 digitos). */
+    static final BigDecimal PESO_MINIMO_KG = new BigDecimal("0.1");
+    static final BigDecimal PESO_MAXIMO_KG = new BigDecimal("99.9");
+    /** Casas decimais aceitas antes do arredondamento (balancas nao passam disso). */
+    static final int PESO_CASAS_MAXIMAS = 3;
     static final Pattern NUMERO_ETIQUETA = Pattern.compile("[0-9]{10}|([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])[0-9]{6}");
     private static final Pattern CODIGO_COMPANHIA = Pattern.compile("[A-Z]{2}|[A-Z][0-9]|[0-9][A-Z]");
     private static final Pattern DESTINO = Pattern.compile("[A-Z]{3}");
@@ -134,13 +140,15 @@ public class BagagemEncontradaService {
         }
         String marca = textoLivre(request.marca(), 60, "marca");
         String observacoes = textoLivre(request.observacoes(), 500, "observacoes");
+        BigDecimal pesoKg = pesoOpcional(request.pesoKg());
         Aeroporto aeroporto = aeroportoService.buscar(request.aeroportoCodigo())
                 .orElseThrow(() -> new RegraNegocioException("Escolha um aeroporto da lista."));
         Instant agora = Instant.now();
         String codigoSid = String.format(
                 Locale.ROOT, "SID-%s-%d-%06d", aeroporto.getCodigo(), agora.atZone(BRASILIA).getYear(), repository.proximoNumeroSid());
         bagagem.registrarDescricao(
-                tipoVolume, tamanho, cor, sinais, marca, observacoes, aeroporto.getCodigo(), distanciaAte(bagagem, aeroporto), codigoSid, agora);
+                tipoVolume, tamanho, cor, sinais, marca, observacoes, pesoKg, aeroporto.getCodigo(), distanciaAte(bagagem, aeroporto), codigoSid,
+                agora);
         log.info("Bagagem sem etiqueta {} registrada: {}", id, codigoSid);
         return resposta(repository.save(bagagem));
     }
@@ -279,7 +287,8 @@ public class BagagemEncontradaService {
                 : new BagagemEncontradaResponse.Etiqueta(b.getNumeroEtiqueta(), b.getCompanhia(), b.getDestino(), b.getVoo(), b.getNomePassageiro());
         BagagemEncontradaResponse.Descricao descricao = b.rascunho() || !b.semEtiqueta() ? null
                 : new BagagemEncontradaResponse.Descricao(
-                        b.getTipoVolume(), b.getTamanho(), b.getCor(), List.copyOf(b.getSinais()), b.getMarca(), b.getObservacoes(), b.getCodigoSid());
+                        b.getTipoVolume(), b.getTamanho(), b.getCor(), List.copyOf(b.getSinais()), b.getMarca(), b.getObservacoes(), b.getPesoKg(),
+                        b.getCodigoSid());
         BagagemEncontradaResponse.AeroportoRegistro aeroporto = aeroportoService.buscar(b.getAeroportoCodigo())
                 .map(a -> new BagagemEncontradaResponse.AeroportoRegistro(
                         a.getCodigo(), a.getNome(), a.getCidade(), a.getUf(), b.getDistanciaAeroportoMetros(),
@@ -341,6 +350,26 @@ public class BagagemEncontradaService {
             throw new RegraNegocioException(campo + " deve ter no maximo " + maximo + " caracteres.");
         }
         return limpo;
+    }
+
+    /** Peso opcional, com uma casa decimal, entre {@link #PESO_MINIMO_KG} e {@link #PESO_MAXIMO_KG}. */
+    private static BigDecimal pesoOpcional(BigDecimal peso) {
+        if (peso == null) {
+            return null;
+        }
+        // Confere a faixa e as casas antes de arredondar: um expoente enorme (1E+999999999) faria o setScale gastar CPU e memoria.
+        if (peso.signum() <= 0 || peso.compareTo(PESO_MAXIMO_KG) > 0 || peso.scale() > PESO_CASAS_MAXIMAS) {
+            throw pesoForaDaFaixa();
+        }
+        BigDecimal arredondado = peso.setScale(1, RoundingMode.HALF_UP);
+        if (arredondado.compareTo(PESO_MINIMO_KG) < 0) {
+            throw pesoForaDaFaixa();
+        }
+        return arredondado;
+    }
+
+    private static RegraNegocioException pesoForaDaFaixa() {
+        return new RegraNegocioException("pesoKg deve estar entre " + PESO_MINIMO_KG + " e " + PESO_MAXIMO_KG + " kg.");
     }
 
     private static String opcional(String valor, Pattern formato, String mensagem) {

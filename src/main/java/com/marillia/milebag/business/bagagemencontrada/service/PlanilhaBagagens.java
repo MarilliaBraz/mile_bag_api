@@ -17,7 +17,7 @@ final class PlanilhaBagagens {
     private static final String BOM = "﻿";
     private static final List<String> COLUNAS = List.of(
             "Tipo", "Situação", "Número da etiqueta", "Código SID", "Companhia", "Destino", "Voo", "Passageiro", "Tipo de volume", "Tamanho",
-            "Cor", "Sinais particulares", "Marca", "Observações", "Aeroporto", "Distância do aeroporto", "Latitude", "Longitude",
+            "Cor", "Sinais particulares", "Marca", "Observações", "Peso (kg)", "Aeroporto", "Distância do aeroporto", "Latitude", "Longitude",
             "Origem da localização", "Registrada em", "Fotografada em", "Registrado por", "Empresa de entrega", "Processo", "Etapa da entrega");
 
     private PlanilhaBagagens() {
@@ -44,6 +44,7 @@ final class PlanilhaBagagens {
             celulas.add(descricao == null ? null : RotulosBagagem.sinais(descricao.sinais()));
             celulas.add(descricao == null ? null : descricao.marca());
             celulas.add(descricao == null ? null : descricao.observacoes());
+            celulas.add(descricao == null || descricao.pesoKg() == null ? null : RotulosBagagem.numero(descricao.pesoKg()));
             celulas.add(b.aeroporto() == null ? null : b.aeroporto().codigo());
             celulas.add(b.aeroporto() == null ? null : RotulosBagagem.distancia(b.aeroporto().distanciaMetros()));
             celulas.add(coordenada(b.localizacao().latitude()));

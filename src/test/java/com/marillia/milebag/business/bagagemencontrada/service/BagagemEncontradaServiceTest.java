@@ -12,6 +12,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.Optional;
@@ -195,7 +196,8 @@ class BagagemEncontradaServiceTest {
         when(repository.proximoNumeroSid()).thenReturn(123L);
 
         BagagemEncontradaResponse resposta = service.registrarSemEtiqueta(rascunho.getId(), new DescreverBagagemRequest(
-                "mala_rigida", "M", "VERMELHA", List.of("CADEADO", "FITA"), "  Samsonite ", "Fita verde na alca", "GYN"), funcionario);
+                "mala_rigida", "M", "VERMELHA", List.of("CADEADO", "FITA"), "  Samsonite ", "Fita verde na alca",
+                new BigDecimal("23.45"), "GYN"), funcionario);
 
         assertThat(resposta.situacao()).isEqualTo(SituacaoBagagemEncontrada.REGISTRADA);
         assertThat(resposta.descricao().codigoSid()).matches("SID-GYN-20\\d{2}-000123");
@@ -203,6 +205,7 @@ class BagagemEncontradaServiceTest {
         assertThat(resposta.descricao().tamanho()).isEqualTo(TamanhoBagagem.M);
         assertThat(resposta.descricao().sinais()).containsExactly(SinalParticular.FITA, SinalParticular.CADEADO);
         assertThat(resposta.descricao().marca()).isEqualTo("Samsonite");
+        assertThat(resposta.descricao().pesoKg()).isEqualByComparingTo("23.5");
         assertThat(resposta.aeroporto().codigo()).isEqualTo("GYN");
         assertThat(resposta.etiqueta()).isNull();
         assertThat(resposta.qrUrl()).endsWith("/qr");
@@ -214,15 +217,40 @@ class BagagemEncontradaServiceTest {
         when(repository.findById(rascunho.getId())).thenReturn(Optional.of(rascunho));
 
         assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
-                new DescreverBagagemRequest("BAU", "M", "AZUL", null, null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
+                new DescreverBagagemRequest("BAU", "M", "AZUL", null, null, null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
-                new DescreverBagagemRequest("MOCHILA", null, "AZUL", null, null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
+                new DescreverBagagemRequest("MOCHILA", null, "AZUL", null, null, null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
-                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", List.of("GRAFITE"), null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
+                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", List.of("GRAFITE"), null, null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
-                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, "x".repeat(61), null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
+                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, "x".repeat(61), null, null, "GRU"), funcionario)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
-                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, "XXX"), funcionario)).isInstanceOf(RegraNegocioException.class);
+                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, null, "XXX"), funcionario)).isInstanceOf(RegraNegocioException.class);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void pesoEOpcionalEFicaComUmaCasaDecimal() {
+        BagagemEncontrada rascunho = rascunhoSemEtiqueta(funcionario);
+        when(repository.findById(rascunho.getId())).thenReturn(Optional.of(rascunho));
+        when(repository.proximoNumeroSid()).thenReturn(1L);
+
+        BagagemEncontradaResponse resposta = service.registrarSemEtiqueta(rascunho.getId(),
+                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, null, "GRU"), funcionario);
+
+        assertThat(resposta.descricao().pesoKg()).isNull();
+    }
+
+    @Test
+    void pesoForaDaFaixaE400() {
+        BagagemEncontrada rascunho = rascunhoSemEtiqueta(funcionario);
+        when(repository.findById(rascunho.getId())).thenReturn(Optional.of(rascunho));
+
+        for (String peso : List.of("0", "-1", "0.04", "100", "1E+999999999", "1E-999999999", "23.4567")) {
+            assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
+                    new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, new BigDecimal(peso), "GRU"), funcionario))
+                    .as("peso %s", peso).isInstanceOf(RegraNegocioException.class);
+        }
         verify(repository, never()).save(any());
     }
 
@@ -234,7 +262,7 @@ class BagagemEncontradaServiceTest {
         when(repository.findById(semEtiqueta.getId())).thenReturn(Optional.of(semEtiqueta));
 
         assertThatThrownBy(() -> service.registrarSemEtiqueta(comEtiqueta.getId(),
-                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, "GRU"), funcionario)).isInstanceOf(ConflitoException.class);
+                new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, null, "GRU"), funcionario)).isInstanceOf(ConflitoException.class);
         assertThatThrownBy(() -> service.confirmarEtiqueta(semEtiqueta.getId(),
                 new ConfirmarEtiquetaRequest("0957123456", null, null, null, null, "GRU"), funcionario)).isInstanceOf(ConflitoException.class);
     }
@@ -245,7 +273,7 @@ class BagagemEncontradaServiceTest {
         when(repository.findById(rascunho.getId())).thenReturn(Optional.of(rascunho));
         assertThatThrownBy(() -> service.qrSid(rascunho.getId())).isInstanceOf(RecursoNaoEncontradoException.class);
 
-        rascunho.registrarDescricao(TipoVolume.MOCHILA, TamanhoBagagem.P, CorBagagem.PRETA, java.util.Set.of(), null, null, "GRU", null,
+        rascunho.registrarDescricao(TipoVolume.MOCHILA, TamanhoBagagem.P, CorBagagem.PRETA, java.util.Set.of(), null, null, null, "GRU", null,
                 "SID-GRU-2026-000007", java.time.Instant.now());
         BufferedImage qr = ImageIO.read(new ByteArrayInputStream(service.qrSid(rascunho.getId())));
 

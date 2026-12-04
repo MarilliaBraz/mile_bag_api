@@ -46,7 +46,7 @@ class FichaBagagemPdfTest {
         try (PDDocument documento = PDDocument.load(pdf)) {
             String texto = new PDFTextStripper().getText(documento).replace("\r", "").replace("\n", " ");
             assertThat(texto).contains(
-                    "SID-GRU-2026-000002", "Sem etiqueta", "Mala rígida", "M (até 70 cm)", "Vermelha", "Fitas, Cadeado", "Samsonite",
+                    "SID-GRU-2026-000002", "Sem etiqueta", "Mala rígida", "M (até 70 cm)", "Vermelha", "Fitas, Cadeado", "Samsonite", "23,5 kg",
                     "zíper do bolso da frente quebrado.", "Foto indisponível.", "Sem localização", "Sem mapa: o registro não tem coordenadas.");
             // So o QR code.
             assertThat(documento.getPage(0).getResources().getXObjectNames()).hasSize(1);

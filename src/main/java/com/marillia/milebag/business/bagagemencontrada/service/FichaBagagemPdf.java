@@ -154,6 +154,7 @@ final class FichaBagagemPdf {
         y = campo(conteudo, y, "Sinais particulares", RotulosBagagem.sinais(d.sinais()));
         y = campo(conteudo, y, "Marca", d.marca());
         y = campo(conteudo, y, "Observações", d.observacoes());
+        y = campo(conteudo, y, "Peso", RotulosBagagem.peso(d.pesoKg()));
         if (qr != null) {
             BufferedImage imagem = ImageIO.read(new ByteArrayInputStream(qr));
             if (imagem != null) {

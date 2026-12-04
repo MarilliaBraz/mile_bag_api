@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.bagagemencontrada.model;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -36,7 +37,7 @@ public record BagagemEncontradaResponse(
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Descricao(
             TipoVolume tipoVolume, TamanhoBagagem tamanho, CorBagagem cor, List<SinalParticular> sinais, String marca, String observacoes,
-            String codigoSid) {
+            BigDecimal pesoKg, String codigoSid) {
     }
 
     public record Localizacao(Double latitude, Double longitude, OrigemLocalizacao origem) {
