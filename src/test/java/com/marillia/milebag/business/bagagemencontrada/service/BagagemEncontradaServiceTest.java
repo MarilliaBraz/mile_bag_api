@@ -246,7 +246,7 @@ class BagagemEncontradaServiceTest {
         BagagemEncontrada rascunho = rascunhoSemEtiqueta(funcionario);
         when(repository.findById(rascunho.getId())).thenReturn(Optional.of(rascunho));
 
-        for (String peso : List.of("0", "-1", "0.04", "100")) {
+        for (String peso : List.of("0", "-1", "0.04", "100", "1E+999999999", "1E-999999999", "23.4567")) {
             assertThatThrownBy(() -> service.registrarSemEtiqueta(rascunho.getId(),
                     new DescreverBagagemRequest("MOCHILA", "G", "AZUL", null, null, null, new BigDecimal(peso), "GRU"), funcionario))
                     .as("peso %s", peso).isInstanceOf(RegraNegocioException.class);

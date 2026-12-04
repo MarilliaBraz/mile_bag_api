@@ -62,6 +62,8 @@ public class BagagemEncontradaService {
     /** RD20: 10 digitos do codigo de barras, ou a placa (2 posicoes da companhia + 6 digitos). */
     static final BigDecimal PESO_MINIMO_KG = new BigDecimal("0.1");
     static final BigDecimal PESO_MAXIMO_KG = new BigDecimal("99.9");
+    /** Casas decimais aceitas antes do arredondamento (balancas nao passam disso). */
+    static final int PESO_CASAS_MAXIMAS = 3;
     static final Pattern NUMERO_ETIQUETA = Pattern.compile("[0-9]{10}|([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])[0-9]{6}");
     private static final Pattern CODIGO_COMPANHIA = Pattern.compile("[A-Z]{2}|[A-Z][0-9]|[0-9][A-Z]");
     private static final Pattern DESTINO = Pattern.compile("[A-Z]{3}");
@@ -355,11 +357,19 @@ public class BagagemEncontradaService {
         if (peso == null) {
             return null;
         }
+        // Confere a faixa e as casas antes de arredondar: um expoente enorme (1E+999999999) faria o setScale gastar CPU e memoria.
+        if (peso.signum() <= 0 || peso.compareTo(PESO_MAXIMO_KG) > 0 || peso.scale() > PESO_CASAS_MAXIMAS) {
+            throw pesoForaDaFaixa();
+        }
         BigDecimal arredondado = peso.setScale(1, RoundingMode.HALF_UP);
-        if (arredondado.compareTo(PESO_MINIMO_KG) < 0 || arredondado.compareTo(PESO_MAXIMO_KG) > 0) {
-            throw new RegraNegocioException("pesoKg deve estar entre " + PESO_MINIMO_KG + " e " + PESO_MAXIMO_KG + " kg.");
+        if (arredondado.compareTo(PESO_MINIMO_KG) < 0) {
+            throw pesoForaDaFaixa();
         }
         return arredondado;
+    }
+
+    private static RegraNegocioException pesoForaDaFaixa() {
+        return new RegraNegocioException("pesoKg deve estar entre " + PESO_MINIMO_KG + " e " + PESO_MAXIMO_KG + " kg.");
     }
 
     private static String opcional(String valor, Pattern formato, String mensagem) {
