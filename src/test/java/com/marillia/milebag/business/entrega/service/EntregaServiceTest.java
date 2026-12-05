@@ -348,6 +348,24 @@ class EntregaServiceTest {
     }
 
     @Test
+    void exigirAcessoMostraAoMotoristaQueAEmpresaCancelouAEntrega() {
+        // V47: o cancelamento tira o motorista da entrega; ele ve o motivo, nao um "nao pertence" generico.
+        Entrega cancelada = entregaDoMotorista(null);
+        cancelada.setStatus(EntregaStatus.CANCELADA);
+        assertThatThrownBy(() -> EntregaService.exigirAcesso(cancelada,
+                new AuthenticatedUser(UUID.randomUUID(), null, Papeis.MOTORISTA)))
+                .isInstanceOf(ConflitoException.class)
+                .hasMessage(EntregaService.MENSAGEM_CANCELADA);
+    }
+
+    @Test
+    void exigirAcessoDeixaOAdministradorVerAEntregaCancelada() {
+        Entrega cancelada = entregaDoMotorista(null);
+        cancelada.setStatus(EntregaStatus.CANCELADA);
+        EntregaService.exigirAcesso(cancelada, new AuthenticatedUser(UUID.randomUUID(), null, Papeis.ADMINISTRADOR_TENANT));
+    }
+
+    @Test
     void exigirAcessoPorIdDevolve404QuandoAEntregaNaoExiste() {
         UUID entregaId = UUID.randomUUID();
         when(entregaRepository.findById(entregaId)).thenReturn(Optional.empty());
