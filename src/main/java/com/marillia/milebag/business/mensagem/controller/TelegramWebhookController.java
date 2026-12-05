@@ -1,5 +1,7 @@
 package com.marillia.milebag.business.mensagem.controller;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -56,7 +58,7 @@ public class TelegramWebhookController {
     public ResponseEntity<Void> receber(
             @RequestHeader(value = "X-Telegram-Bot-Api-Secret-Token", required = false) String secretRecebido,
             @RequestBody TelegramUpdate update) {
-        if (secretRecebido == null || !secretRecebido.equals(telegramProperties.webhookSecret())) {
+        if (!segredoConfere(secretRecebido)) {
             log.warn("Webhook do Telegram recebido com X-Telegram-Bot-Api-Secret-Token invalido - descartado.");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
@@ -75,6 +77,18 @@ public class TelegramWebhookController {
 
         // Response 200 sempre (contracts/mensagens-api.md) - evita reprocessamento automatico da atualizacao pelo Telegram.
         return ResponseEntity.ok().build();
+    }
+
+    /**
+     * Auditoria de seguranca (2026-12): com o Telegram desligado ou sem segredo configurado, nenhuma chamada passa - antes,
+     * segredo vazio aceitava um cabecalho tambem vazio. A comparacao e em tempo constante (nao revela o segredo pelo tempo).
+     */
+    private boolean segredoConfere(String secretRecebido) {
+        String esperado = telegramProperties.webhookSecret();
+        if (!telegramProperties.habilitado() || esperado == null || esperado.isBlank() || secretRecebido == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(esperado.getBytes(StandardCharsets.UTF_8), secretRecebido.getBytes(StandardCharsets.UTF_8));
     }
 
     private void processarStart(long chatId, String texto) {

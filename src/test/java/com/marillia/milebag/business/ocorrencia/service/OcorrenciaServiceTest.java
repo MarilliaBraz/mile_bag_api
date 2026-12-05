@@ -30,6 +30,9 @@ import com.marillia.milebag.business.mensagem.service.MensagemService;
 import com.marillia.milebag.business.ocorrencia.model.Ocorrencia;
 import com.marillia.milebag.business.ocorrencia.repository.OcorrenciaRepository;
 import com.marillia.milebag.business.viagem.service.ViagemService;
+import com.marillia.milebag.core.config.security.AuthenticatedUser;
+import com.marillia.milebag.core.config.security.Papeis;
+import com.marillia.milebag.core.exception.AcessoNegadoException;
 import com.marillia.milebag.core.exception.ConflitoException;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
 import com.marillia.milebag.core.exception.RegraNegocioException;
@@ -57,6 +60,8 @@ class OcorrenciaServiceTest {
     @InjectMocks
     private OcorrenciaService ocorrenciaService;
 
+    private static final AuthenticatedUser EMPRESA = new AuthenticatedUser(UUID.randomUUID(), null, Papeis.ADMINISTRADOR_TENANT);
+
     private Entrega entregaComStatus(EntregaStatus status) {
         Entrega entrega = new Entrega();
         entrega.setId(UUID.randomUUID());
@@ -73,7 +78,7 @@ class OcorrenciaServiceTest {
         when(motivoOcorrenciaService.buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA)).thenReturn(motivo);
         when(ocorrenciaRepository.save(any(Ocorrencia.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ocorrenciaService.registrar(entregaId, motivoId, "ninguem atendeu", null, null);
+        ocorrenciaService.registrar(entregaId, motivoId, "ninguem atendeu", null, null, EMPRESA);
 
         verify(motivoOcorrenciaService).buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA);
         verify(entregaService).reabrirParaNovaTentativa(entregaId, null);
@@ -88,7 +93,7 @@ class OcorrenciaServiceTest {
         when(entregaService.buscarPorId(entregaId))
                 .thenReturn(Optional.of(entregaComStatus(EntregaStatus.ENCERRADA_COM_SUCESSO)));
 
-        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, UUID.randomUUID(), "desc", null, null))
+        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, UUID.randomUUID(), "desc", null, null, EMPRESA))
                 .isInstanceOf(ConflitoException.class);
         verify(motivoOcorrenciaService, never()).buscarAtivoOuFalhar(any(), any());
         verify(entregaService, never()).reabrirParaNovaTentativa(any(), any());
@@ -99,7 +104,7 @@ class OcorrenciaServiceTest {
         UUID entregaId = UUID.randomUUID();
         when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, UUID.randomUUID(), "desc", null, null))
+        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, UUID.randomUUID(), "desc", null, null, EMPRESA))
                 .isInstanceOf(RecursoNaoEncontradoException.class);
     }
 
@@ -111,7 +116,7 @@ class OcorrenciaServiceTest {
         Ocorrencia existente = new Ocorrencia(entregaId, motivoId, "ninguem atendeu", Instant.now(), true, "local-1");
         when(ocorrenciaRepository.findByEntregaIdAndIdLocal(entregaId, "local-1")).thenReturn(Optional.of(existente));
 
-        var resultado = ocorrenciaService.registrarComResultado(entregaId, motivoId, "ninguem atendeu", "local-1", null);
+        var resultado = ocorrenciaService.registrarComResultado(entregaId, motivoId, "ninguem atendeu", "local-1", null, EMPRESA);
 
         assertThat(resultado.novo()).isFalse();
         verify(ocorrenciaRepository, never()).save(any());
@@ -127,7 +132,7 @@ class OcorrenciaServiceTest {
         when(motivoOcorrenciaService.buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA)).thenReturn(new MotivoOcorrencia("Endereco nao localizado"));
         when(ocorrenciaRepository.save(any(Ocorrencia.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThat(ocorrenciaService.registrarComResultado(entregaId, motivoId, null, "local-2", null).novo()).isTrue();
+        assertThat(ocorrenciaService.registrarComResultado(entregaId, motivoId, null, "local-2", null, EMPRESA).novo()).isTrue();
     }
 
     // --- HU29: reagendamento ---
@@ -144,7 +149,7 @@ class OcorrenciaServiceTest {
         when(ocorrenciaRepository.save(any(Ocorrencia.class))).thenAnswer(inv -> inv.getArgument(0));
         JanelaReagendamento janela = new JanelaReagendamento(INICIO, FIM);
 
-        var resposta = ocorrenciaService.registrar(entregaId, motivoId, null, null, janela);
+        var resposta = ocorrenciaService.registrar(entregaId, motivoId, null, null, janela, EMPRESA);
 
         assertThat(resposta.janelaInicio()).isEqualTo(INICIO);
         assertThat(resposta.janelaFim()).isEqualTo(FIM);
@@ -159,7 +164,7 @@ class OcorrenciaServiceTest {
         when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entregaComStatus(EntregaStatus.EM_ANDAMENTO)));
         when(motivoOcorrenciaService.buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA)).thenReturn(new MotivoOcorrencia("Reagendada", true));
 
-        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, motivoId, null, null, null))
+        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, motivoId, null, null, null, EMPRESA))
                 .isInstanceOf(RegraNegocioException.class);
         verify(ocorrenciaRepository, never()).save(any());
         verify(entregaService, never()).reabrirParaNovaTentativa(any(), any());
@@ -172,7 +177,7 @@ class OcorrenciaServiceTest {
         when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entregaComStatus(EntregaStatus.EM_ANDAMENTO)));
         when(motivoOcorrenciaService.buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA)).thenReturn(new MotivoOcorrencia("Recusa de recebimento"));
 
-        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, motivoId, null, null, new JanelaReagendamento(INICIO, FIM)))
+        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, motivoId, null, null, new JanelaReagendamento(INICIO, FIM), EMPRESA))
                 .isInstanceOf(RegraNegocioException.class);
         verify(ocorrenciaRepository, never()).save(any());
     }
@@ -182,5 +187,51 @@ class OcorrenciaServiceTest {
         assertThatThrownBy(() -> JanelaReagendamento.deCampos(INICIO, null)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> JanelaReagendamento.deCampos(FIM, INICIO)).isInstanceOf(RegraNegocioException.class);
         assertThat(JanelaReagendamento.deCampos(null, null)).isNull();
+    }
+
+    // Auditoria de seguranca (2026-12): um motorista nao registra ocorrencia na entrega de outro da mesma empresa.
+    @Test
+    void motoristaQueNaoEOResponsavelNaoRegistraOcorrencia() {
+        UUID entregaId = UUID.randomUUID();
+        Entrega entrega = entregaComStatus(EntregaStatus.EM_ANDAMENTO);
+        entrega.setMotoristaResponsavel(UUID.randomUUID());
+        when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entrega));
+        AuthenticatedUser outroMotorista = new AuthenticatedUser(UUID.randomUUID(), null, Papeis.MOTORISTA);
+
+        assertThatThrownBy(() -> ocorrenciaService.registrar(entregaId, UUID.randomUUID(), "desc", "local-x", null, outroMotorista))
+                .isInstanceOf(AcessoNegadoException.class);
+        verify(ocorrenciaRepository, never()).save(any());
+        verify(entregaService, never()).reabrirParaNovaTentativa(any(), any());
+    }
+
+    @Test
+    void motoristaResponsavelRegistraOcorrencia() {
+        UUID entregaId = UUID.randomUUID();
+        UUID motivoId = UUID.randomUUID();
+        UUID motoristaId = UUID.randomUUID();
+        Entrega entrega = entregaComStatus(EntregaStatus.EM_ANDAMENTO);
+        entrega.setMotoristaResponsavel(motoristaId);
+        when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entrega));
+        when(motivoOcorrenciaService.buscarAtivoOuFalhar(motivoId, FinalidadeMotivo.OCORRENCIA)).thenReturn(new MotivoOcorrencia("Ausente"));
+        when(ocorrenciaRepository.save(any(Ocorrencia.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ocorrenciaService.registrar(entregaId, motivoId, null, null, null, new AuthenticatedUser(motoristaId, null, Papeis.MOTORISTA));
+
+        verify(entregaService).reabrirParaNovaTentativa(entregaId, null);
+    }
+
+    // O reenvio (resposta perdida) chega com a entrega ja reaberta, sem motorista: continua idempotente, sem 403.
+    @Test
+    void reenvioDoMotoristaComEntregaJaReabertaContinuaIdempotente() {
+        UUID entregaId = UUID.randomUUID();
+        when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entregaComStatus(EntregaStatus.REABERTA)));
+        Ocorrencia existente = new Ocorrencia(entregaId, UUID.randomUUID(), null, Instant.now(), true, "local-9", null);
+        when(ocorrenciaRepository.findByEntregaIdAndIdLocal(entregaId, "local-9")).thenReturn(Optional.of(existente));
+        AuthenticatedUser motorista = new AuthenticatedUser(UUID.randomUUID(), null, Papeis.MOTORISTA);
+
+        var resultado = ocorrenciaService.registrarComResultado(entregaId, UUID.randomUUID(), null, "local-9", null, motorista);
+
+        assertThat(resultado.novo()).isFalse();
+        verify(ocorrenciaRepository, never()).save(any());
     }
 }

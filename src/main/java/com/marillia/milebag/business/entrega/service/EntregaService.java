@@ -20,7 +20,10 @@ import com.marillia.milebag.business.entrega.model.EntregaResponse;
 import com.marillia.milebag.business.entrega.model.EntregaStatus;
 import com.marillia.milebag.business.entrega.model.JanelaReagendamento;
 import com.marillia.milebag.business.entrega.repository.EntregaRepository;
+import com.marillia.milebag.core.config.security.AuthenticatedUser;
+import com.marillia.milebag.core.config.security.Papeis;
 import com.marillia.milebag.core.config.security.TenantContext;
+import com.marillia.milebag.core.exception.AcessoNegadoException;
 import com.marillia.milebag.core.exception.ConflitoException;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
 
@@ -62,6 +65,31 @@ public class EntregaService {
     @Transactional(readOnly = true)
     public Optional<Entrega> buscarPorId(UUID id) {
         return entregaRepository.findById(id);
+    }
+
+    /** Mensagem de quem tenta agir na entrega de outro motorista (a mesma do detalhe da entrega). */
+    public static final String MENSAGEM_ENTREGA_DE_OUTRO = "Esta entrega nao pertence ao motorista autenticado.";
+
+    /**
+     * Auditoria de seguranca (2026-12): o administrador da empresa age em qualquer entrega dela; o motorista, so na
+     * entrega de que e o responsavel. A RLS ja separa as empresas; isto separa os motoristas da mesma empresa.
+     */
+    public static void exigirAcesso(Entrega entrega, AuthenticatedUser usuario) {
+        if (usuario != null && Papeis.ADMINISTRADOR_TENANT.equals(usuario.papel())) {
+            return;
+        }
+        boolean motoristaResponsavel = usuario != null && Papeis.MOTORISTA.equals(usuario.papel())
+                && usuario.userId().equals(entrega.getMotoristaResponsavel());
+        if (!motoristaResponsavel) {
+            throw new AcessoNegadoException(MENSAGEM_ENTREGA_DE_OUTRO);
+        }
+    }
+
+    /** Mesmo que {@link #exigirAcesso(Entrega, AuthenticatedUser)}, buscando a entrega (404 se nao existir). */
+    @Transactional(readOnly = true)
+    public void exigirAcesso(UUID entregaId, AuthenticatedUser usuario) {
+        Entrega entrega = buscarPorId(entregaId).orElseThrow(() -> new RecursoNaoEncontradoException("Entrega nao encontrada."));
+        exigirAcesso(entrega, usuario);
     }
 
     /** V47: o que o motorista ve ao agir numa entrega que a empresa cancelou. */

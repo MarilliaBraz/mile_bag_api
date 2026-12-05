@@ -28,6 +28,9 @@ import com.marillia.milebag.business.entrega.model.Entrega;
 import com.marillia.milebag.business.entrega.model.EntregaStatus;
 import com.marillia.milebag.business.entrega.model.JanelaReagendamento;
 import com.marillia.milebag.business.entrega.repository.EntregaRepository;
+import com.marillia.milebag.core.config.security.AuthenticatedUser;
+import com.marillia.milebag.core.config.security.Papeis;
+import com.marillia.milebag.core.exception.AcessoNegadoException;
 import com.marillia.milebag.core.exception.ConflitoException;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
 
@@ -305,5 +308,50 @@ class EntregaServiceTest {
                 .isInstanceOf(com.marillia.milebag.core.exception.ConflitoException.class)
                 .hasMessage("Este BDO e de outra base.");
         org.mockito.Mockito.verifyNoInteractions(entregaRepository);
+    }
+
+    // Auditoria de seguranca (2026-12): quem pode agir numa entrega da propria empresa.
+    private static Entrega entregaDoMotorista(UUID motoristaId) {
+        Entrega entrega = new Entrega();
+        entrega.setId(UUID.randomUUID());
+        entrega.setMotoristaResponsavel(motoristaId);
+        return entrega;
+    }
+
+    @Test
+    void exigirAcessoDeixaOMotoristaResponsavel() {
+        UUID motoristaId = UUID.randomUUID();
+        EntregaService.exigirAcesso(entregaDoMotorista(motoristaId), new AuthenticatedUser(motoristaId, null, Papeis.MOTORISTA));
+    }
+
+    @Test
+    void exigirAcessoDeixaOAdministradorDaEmpresaEmQualquerEntrega() {
+        EntregaService.exigirAcesso(entregaDoMotorista(UUID.randomUUID()),
+                new AuthenticatedUser(UUID.randomUUID(), null, Papeis.ADMINISTRADOR_TENANT));
+    }
+
+    @Test
+    void exigirAcessoRecusaOutroMotoristaDaMesmaEmpresa() {
+        assertThatThrownBy(() -> EntregaService.exigirAcesso(entregaDoMotorista(UUID.randomUUID()),
+                new AuthenticatedUser(UUID.randomUUID(), null, Papeis.MOTORISTA)))
+                .isInstanceOf(AcessoNegadoException.class);
+    }
+
+    @Test
+    void exigirAcessoRecusaEntregaSemMotoristaEPapelDeCompanhia() {
+        UUID usuarioId = UUID.randomUUID();
+        assertThatThrownBy(() -> EntregaService.exigirAcesso(entregaDoMotorista(null), new AuthenticatedUser(usuarioId, null, Papeis.MOTORISTA)))
+                .isInstanceOf(AcessoNegadoException.class);
+        assertThatThrownBy(() -> EntregaService.exigirAcesso(entregaDoMotorista(usuarioId),
+                new AuthenticatedUser(usuarioId, null, Papeis.FUNCIONARIO_COMPANHIA)))
+                .isInstanceOf(AcessoNegadoException.class);
+    }
+
+    @Test
+    void exigirAcessoPorIdDevolve404QuandoAEntregaNaoExiste() {
+        UUID entregaId = UUID.randomUUID();
+        when(entregaRepository.findById(entregaId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> entregaService.exigirAcesso(entregaId, new AuthenticatedUser(UUID.randomUUID(), null, Papeis.MOTORISTA)))
+                .isInstanceOf(RecursoNaoEncontradoException.class);
     }
 }

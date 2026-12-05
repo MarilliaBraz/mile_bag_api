@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.tenant.service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -11,42 +12,99 @@ import org.springframework.stereotype.Component;
 import com.marillia.milebag.core.exception.LoginBloqueadoException;
 
 /**
- * Bloqueio temporario de um login apos varias senhas erradas seguidas (HU22).
- * Em memoria: vale para uma unica instancia da API; com varias instancias o
- * contador deveria ir para um armazenamento compartilhado.
+ * Bloqueio temporario apos varias senhas erradas (HU22), por login e por IP.
+ *
+ * <p>Por login: protege a senha de uma conta. Por IP (auditoria de seguranca, 2026-12): impede que um mesmo endereco
+ * teste uma senha comum em muitas contas ("password spraying"), o que o limite por login sozinho nao pega. Falhas
+ * antigas deixam de contar depois de {@link #BLOQUEIO}, e o mapa e limpo quando cresce demais (logins inventados nao
+ * enchem a memoria).</p>
+ *
+ * <p>Em memoria: vale para uma unica instancia da API; com varias instancias o contador deveria ir para um
+ * armazenamento compartilhado.</p>
  */
 @Component
 public class LimitadorTentativasLogin {
 
     static final int MAXIMO_FALHAS = 5;
+    static final int MAXIMO_FALHAS_POR_IP = 20;
     static final Duration BLOQUEIO = Duration.ofMinutes(15);
+    static final int LIMITE_ENTRADAS = 10_000;
 
-    private record Estado(int falhas, Instant bloqueadoAte) {
+    private record Estado(int falhas, Instant ultimaFalha, Instant bloqueadoAte) {
+
+        boolean bloqueadoEm(Instant agora) {
+            return bloqueadoAte != null && agora.isBefore(bloqueadoAte);
+        }
+
+        /** Sem bloqueio em vigor e sem falha nos ultimos {@link #BLOQUEIO}: pode ser esquecido. */
+        boolean expiradoEm(Instant agora) {
+            return !bloqueadoEm(agora) && !agora.isBefore(ultimaFalha.plus(BLOQUEIO));
+        }
     }
 
-    private final Map<String, Estado> estados = new ConcurrentHashMap<>();
+    private final Map<String, Estado> porLogin = new ConcurrentHashMap<>();
+    private final Map<String, Estado> porIp = new ConcurrentHashMap<>();
+    private final Clock relogio;
+
+    public LimitadorTentativasLogin() {
+        this(Clock.systemUTC());
+    }
+
+    LimitadorTentativasLogin(Clock relogio) {
+        this.relogio = relogio;
+    }
 
     /** @throws LoginBloqueadoException se o login ainda estiver bloqueado. */
     public void verificar(String login) {
-        Estado estado = estados.get(chave(login));
-        if (estado != null && estado.bloqueadoAte() != null) {
-            if (Instant.now().isBefore(estado.bloqueadoAte())) {
-                long minutos = Math.max(1, Duration.between(Instant.now(), estado.bloqueadoAte()).toMinutes() + 1);
-                throw new LoginBloqueadoException(minutos);
-            }
-            estados.remove(chave(login));
+        verificar(porLogin, chave(login));
+    }
+
+    /** @throws LoginBloqueadoException se o IP ainda estiver bloqueado. IP nulo (sem requisicao HTTP) nao e limitado. */
+    public void verificarIp(String ip) {
+        if (ip != null) {
+            verificar(porIp, ip);
         }
     }
 
     public void registrarFalha(String login) {
-        estados.merge(chave(login), new Estado(1, null), (atual, novo) -> {
-            int falhas = atual.falhas() + 1;
-            return new Estado(falhas, falhas >= MAXIMO_FALHAS ? Instant.now().plus(BLOQUEIO) : null);
-        });
+        registrar(porLogin, chave(login), MAXIMO_FALHAS);
     }
 
+    public void registrarFalhaIp(String ip) {
+        if (ip != null) {
+            registrar(porIp, ip, MAXIMO_FALHAS_POR_IP);
+        }
+    }
+
+    /** Zera so o contador do login: um acerto no meio nao pode liberar o IP para continuar testando outras contas. */
     public void registrarSucesso(String login) {
-        estados.remove(chave(login));
+        porLogin.remove(chave(login));
+    }
+
+    private void verificar(Map<String, Estado> mapa, String chave) {
+        Instant agora = relogio.instant();
+        Estado estado = mapa.get(chave);
+        if (estado == null) {
+            return;
+        }
+        if (estado.bloqueadoEm(agora)) {
+            long minutos = Math.max(1, Duration.between(agora, estado.bloqueadoAte()).toMinutes() + 1);
+            throw new LoginBloqueadoException(minutos);
+        }
+        if (estado.expiradoEm(agora)) {
+            mapa.remove(chave, estado);
+        }
+    }
+
+    private void registrar(Map<String, Estado> mapa, String chave, int maximo) {
+        Instant agora = relogio.instant();
+        if (mapa.size() >= LIMITE_ENTRADAS) {
+            mapa.entrySet().removeIf(entrada -> entrada.getValue().expiradoEm(agora));
+        }
+        mapa.compute(chave, (k, atual) -> {
+            int falhas = atual == null || atual.expiradoEm(agora) ? 1 : atual.falhas() + 1;
+            return new Estado(falhas, agora, falhas >= maximo ? agora.plus(BLOQUEIO) : null);
+        });
     }
 
     private String chave(String login) {

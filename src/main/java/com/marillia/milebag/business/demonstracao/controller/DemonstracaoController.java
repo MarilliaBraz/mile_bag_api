@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.marillia.milebag.business.demonstracao.model.PedidoDemonstracaoRequest;
 import com.marillia.milebag.business.demonstracao.service.DemonstracaoService;
+import com.marillia.milebag.core.util.IpCliente;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -26,15 +27,6 @@ public class DemonstracaoController {
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void pedir(@RequestBody PedidoDemonstracaoRequest pedido, HttpServletRequest request) {
-        demonstracaoService.pedir(pedido, ipDe(request));
-    }
-
-    /** O Caddy coloca o IP do visitante em X-Forwarded-For; sem proxy, vale o endereco da conexao. */
-    static String ipDe(HttpServletRequest request) {
-        String encaminhado = request.getHeader("X-Forwarded-For");
-        if (encaminhado != null && !encaminhado.isBlank()) {
-            return encaminhado.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        demonstracaoService.pedir(pedido, IpCliente.de(request));
     }
 }

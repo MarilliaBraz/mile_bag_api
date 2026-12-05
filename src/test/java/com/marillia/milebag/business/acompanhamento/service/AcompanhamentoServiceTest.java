@@ -7,6 +7,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.marillia.milebag.business.acompanhamento.model.AcompanhamentoResponse;
 import com.marillia.milebag.business.acompanhamento.model.EtapaAcompanhamento;
@@ -57,12 +59,15 @@ class AcompanhamentoServiceTest {
     private AcompanhamentoService service;
     private Trajeto trajeto;
     private Entrega entrega;
+    private static final long VALIDADE_DIAS = 30;
+
     private LinkAcompanhamento link;
 
     @BeforeEach
     void setUp() {
         service = new AcompanhamentoService(
-                acompanhamentoViagem, viagemService, entregaService, bdoService, rotaService, tenantService, identidadeVisualTenantService);
+                acompanhamentoViagem, viagemService, entregaService, bdoService, rotaService, tenantService, identidadeVisualTenantService,
+                VALIDADE_DIAS);
         UUID tenantId = UUID.randomUUID();
         entrega = new Entrega();
         entrega.setId(UUID.randomUUID());
@@ -117,6 +122,8 @@ class AcompanhamentoServiceTest {
 
         assertThat(resposta.etapa()).isEqualTo(EtapaAcompanhamento.ENTREGUE);
         assertThat(resposta.posicao()).isNull();
+        // Auditoria de seguranca (2026-12): encerrada a tentativa, o destino (casa do passageiro) tambem some.
+        assertThat(resposta.destino()).isNull();
     }
 
     @Test
@@ -181,5 +188,24 @@ class AcompanhamentoServiceTest {
         assertThat(resposta.etapa()).isEqualTo(EtapaAcompanhamento.ENCERRADO);
         assertThat(resposta.posicao()).isNull();
         assertThat(resposta.janelaReagendamento()).isNull();
+    }
+
+    // Auditoria de seguranca (2026-12): o link publico vence; vencido, responde como inexistente.
+    @Test
+    void linkVencidoE404() {
+        ReflectionTestUtils.setField(link, "criadoEm", Instant.now().minus(Duration.ofDays(VALIDADE_DIAS + 1)));
+        when(acompanhamentoViagem.buscarLink(link.getCodigo())).thenReturn(Optional.of(link));
+
+        assertThatThrownBy(() -> service.resolver(link.getCodigo()))
+                .isInstanceOf(RecursoNaoEncontradoException.class)
+                .hasMessage("Link de acompanhamento invalido.");
+    }
+
+    @Test
+    void linkDentroDoPrazoContinuaValendo() {
+        ReflectionTestUtils.setField(link, "criadoEm", Instant.now().minus(Duration.ofDays(VALIDADE_DIAS - 1)));
+        when(acompanhamentoViagem.buscarLink(link.getCodigo())).thenReturn(Optional.of(link));
+
+        assertThat(service.resolver(link.getCodigo())).isSameAs(link);
     }
 }

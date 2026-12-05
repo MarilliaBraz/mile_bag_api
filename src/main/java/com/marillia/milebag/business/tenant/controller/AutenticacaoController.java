@@ -12,6 +12,9 @@ import com.marillia.milebag.business.tenant.service.AutenticacaoService;
 import com.marillia.milebag.business.tenant.service.RecuperacaoSenhaService;
 import com.marillia.milebag.business.tenant.service.TrocaSenhaService;
 import com.marillia.milebag.core.config.security.AuthenticatedUser;
+import com.marillia.milebag.core.util.IpCliente;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Login por usuario e senha (HU22) - ver contracts/autenticacao-api.md.
@@ -51,8 +54,8 @@ public class AutenticacaoController {
     }
 
     @PostMapping("/login")
-    public LoginResponse entrar(@RequestBody LoginRequest request) {
-        var sessao = autenticacaoService.autenticar(request.login(), request.senha());
+    public LoginResponse entrar(@RequestBody LoginRequest request, HttpServletRequest http) {
+        var sessao = autenticacaoService.autenticar(request.login(), request.senha(), IpCliente.de(http));
         return new LoginResponse(sessao.token(), sessao.papel());
     }
 

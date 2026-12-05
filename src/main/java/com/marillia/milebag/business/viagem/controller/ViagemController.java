@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.marillia.milebag.business.entrega.service.EntregaService;
 import com.marillia.milebag.business.viagem.model.CaminhoViagemResponse;
 import com.marillia.milebag.business.viagem.model.CheckpointResponse;
 import com.marillia.milebag.business.viagem.model.EncerrarTrajetoRequest;
@@ -30,20 +31,25 @@ public class ViagemController {
 
     private final ViagemService viagemService;
     private final CaminhoViagemService caminhoViagemService;
+    private final EntregaService entregaService;
 
-    public ViagemController(ViagemService viagemService, CaminhoViagemService caminhoViagemService) {
+    public ViagemController(ViagemService viagemService, CaminhoViagemService caminhoViagemService, EntregaService entregaService) {
+        this.entregaService = entregaService;
         this.viagemService = viagemService;
         this.caminhoViagemService = caminhoViagemService;
     }
 
     @PostMapping("/iniciar")
     @ResponseStatus(HttpStatus.CREATED)
-    public TrajetoIniciadoResponse iniciar(@PathVariable UUID entregaId, @RequestBody(required = false) IniciarViagemRequest request) {
+    public TrajetoIniciadoResponse iniciar(@PathVariable UUID entregaId, @RequestBody(required = false) IniciarViagemRequest request,
+            @AuthenticationPrincipal AuthenticatedUser usuario) {
+        entregaService.exigirAcesso(entregaId, usuario);
         return viagemService.iniciarViagem(entregaId, request);
     }
 
     @GetMapping
-    public TrajetoDetalhadoResponse consultar(@PathVariable UUID entregaId) {
+    public TrajetoDetalhadoResponse consultar(@PathVariable UUID entregaId, @AuthenticationPrincipal AuthenticatedUser usuario) {
+        entregaService.exigirAcesso(entregaId, usuario);
         return viagemService.consultar(entregaId);
     }
 
@@ -55,12 +61,16 @@ public class ViagemController {
 
     @PostMapping("/checkpoints")
     @ResponseStatus(HttpStatus.CREATED)
-    public CheckpointResponse registrarCheckpoint(@PathVariable UUID entregaId, @RequestBody RegistrarCheckpointRequest request) {
+    public CheckpointResponse registrarCheckpoint(@PathVariable UUID entregaId, @RequestBody RegistrarCheckpointRequest request,
+            @AuthenticationPrincipal AuthenticatedUser usuario) {
+        entregaService.exigirAcesso(entregaId, usuario);
         return viagemService.registrarCheckpoint(entregaId, request);
     }
 
     @PostMapping("/encerrar")
-    public TrajetoDetalhadoResponse encerrar(@PathVariable UUID entregaId, @RequestBody(required = false) EncerrarTrajetoRequest request) {
+    public TrajetoDetalhadoResponse encerrar(@PathVariable UUID entregaId, @RequestBody(required = false) EncerrarTrajetoRequest request,
+            @AuthenticationPrincipal AuthenticatedUser usuario) {
+        entregaService.exigirAcesso(entregaId, usuario);
         return viagemService.encerrarTrajeto(entregaId, request);
     }
 }

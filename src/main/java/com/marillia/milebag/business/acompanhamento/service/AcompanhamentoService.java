@@ -1,7 +1,10 @@
 package com.marillia.milebag.business.acompanhamento.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +42,8 @@ public class AcompanhamentoService {
     private final RotaService rotaService;
     private final TenantService tenantService;
     private final IdentidadeVisualTenantService identidadeVisualTenantService;
+    /** Por quanto tempo o link publico vale depois de criado (auditoria de seguranca, 2026-12). */
+    private final Duration validade;
 
     public AcompanhamentoService(
             AcompanhamentoViagem acompanhamentoViagem,
@@ -47,7 +52,8 @@ public class AcompanhamentoService {
             BdoService bdoService,
             RotaService rotaService,
             TenantService tenantService,
-            IdentidadeVisualTenantService identidadeVisualTenantService) {
+            IdentidadeVisualTenantService identidadeVisualTenantService,
+            @Value("${milebag.acompanhamento.validade-dias:30}") long validadeDias) {
         this.acompanhamentoViagem = acompanhamentoViagem;
         this.viagemService = viagemService;
         this.entregaService = entregaService;
@@ -55,10 +61,16 @@ public class AcompanhamentoService {
         this.rotaService = rotaService;
         this.tenantService = tenantService;
         this.identidadeVisualTenantService = identidadeVisualTenantService;
+        this.validade = Duration.ofDays(validadeDias);
     }
 
+    /** Link vencido responde como inexistente: um link repassado nao expoe a entrega para sempre. */
     public LinkAcompanhamento resolver(UUID codigo) {
-        return acompanhamentoViagem.buscarLink(codigo).orElseThrow(AcompanhamentoService::linkInvalido);
+        LinkAcompanhamento link = acompanhamentoViagem.buscarLink(codigo).orElseThrow(AcompanhamentoService::linkInvalido);
+        if (link.getCriadoEm() != null && Instant.now().isAfter(link.getCriadoEm().plus(validade))) {
+            throw linkInvalido();
+        }
+        return link;
     }
 
     @Transactional(readOnly = true)
@@ -73,7 +85,8 @@ public class AcompanhamentoService {
                 ? new AcompanhamentoResponse.Posicao(
                         trajeto.getPosicaoLatitude(), trajeto.getPosicaoLongitude(), trajeto.getPosicaoRegistradaEm())
                 : null;
-        AcompanhamentoResponse.Ponto destino = rotaService.buscarDestino(link.getEntregaId())
+        // Auditoria de seguranca (2026-12): o destino (a casa do passageiro) so aparece com a tentativa em andamento.
+        AcompanhamentoResponse.Ponto destino = etapa.encerrada() ? null : rotaService.buscarDestino(link.getEntregaId())
                 .map(c -> new AcompanhamentoResponse.Ponto(c.latitude(), c.longitude()))
                 .orElse(null);
         JanelaReagendamento janela = etapa == EtapaAcompanhamento.NAO_ENTREGUE ? entrega.janelaReagendamento() : null;
