@@ -64,6 +64,12 @@ public class AutenticacaoService {
     }
 
     public Sessao autenticar(String login, String senha) {
+        return autenticar(login, senha, null);
+    }
+
+    /** {@code ip}: de quem tentou (limite por IP, auditoria de seguranca 2026-12); nulo fora de uma requisicao HTTP. */
+    public Sessao autenticar(String login, String senha, String ip) {
+        limitador.verificarIp(ip);
         if (login == null || login.isBlank() || senha == null || senha.isEmpty()) {
             throw new CredenciaisInvalidasException();
         }
@@ -73,6 +79,7 @@ public class AutenticacaoService {
         Optional<Credencial> credencial = buscarCredencial(loginNormalizado, senha);
         if (credencial.isEmpty()) {
             limitador.registrarFalha(loginNormalizado);
+            limitador.registrarFalhaIp(ip);
             throw new CredenciaisInvalidasException();
         }
         limitador.registrarSucesso(loginNormalizado);

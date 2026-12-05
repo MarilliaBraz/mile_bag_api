@@ -10,19 +10,20 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.marillia.milebag.business.configuracao.model.FinalidadeMotivo;
+import com.marillia.milebag.business.configuracao.model.MotivoOcorrencia;
+import com.marillia.milebag.business.configuracao.service.MotivoOcorrenciaService;
 import com.marillia.milebag.business.entrega.model.Entrega;
 import com.marillia.milebag.business.entrega.model.EntregaStatus;
 import com.marillia.milebag.business.entrega.model.JanelaReagendamento;
 import com.marillia.milebag.business.entrega.service.EntregaService;
-import com.marillia.milebag.business.configuracao.model.FinalidadeMotivo;
-import com.marillia.milebag.business.configuracao.model.MotivoOcorrencia;
-import com.marillia.milebag.business.configuracao.service.MotivoOcorrenciaService;
 import com.marillia.milebag.business.mensagem.model.TipoEventoNotificacao;
 import com.marillia.milebag.business.mensagem.service.MensagemService;
 import com.marillia.milebag.business.ocorrencia.model.Ocorrencia;
 import com.marillia.milebag.business.ocorrencia.model.OcorrenciaResponse;
 import com.marillia.milebag.business.ocorrencia.repository.OcorrenciaRepository;
 import com.marillia.milebag.business.viagem.service.ViagemService;
+import com.marillia.milebag.core.config.security.AuthenticatedUser;
 import com.marillia.milebag.core.exception.ConflitoException;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
 import com.marillia.milebag.core.exception.RegraNegocioException;
@@ -61,13 +62,15 @@ public class OcorrenciaService {
 
     @Transactional
     public OcorrenciaResponse registrar(
-            UUID entregaId, UUID motivoOcorrenciaId, String descricaoAdicional, String idLocal, JanelaReagendamento janela) {
-        return registrarComResultado(entregaId, motivoOcorrenciaId, descricaoAdicional, idLocal, janela).ocorrencia();
+            UUID entregaId, UUID motivoOcorrenciaId, String descricaoAdicional, String idLocal, JanelaReagendamento janela,
+            AuthenticatedUser usuario) {
+        return registrarComResultado(entregaId, motivoOcorrenciaId, descricaoAdicional, idLocal, janela, usuario).ocorrencia();
     }
 
     @Transactional
     public ResultadoRegistro registrarComResultado(
-            UUID entregaId, UUID motivoOcorrenciaId, String descricaoAdicional, String idLocal, JanelaReagendamento janela) {
+            UUID entregaId, UUID motivoOcorrenciaId, String descricaoAdicional, String idLocal, JanelaReagendamento janela,
+            AuthenticatedUser usuario) {
         Entrega entrega = buscarEntregaOuFalhar(entregaId);
         if (entrega.getStatus() == EntregaStatus.ENCERRADA_COM_SUCESSO) {
             throw new ConflitoException("Esta entrega ja foi encerrada com comprovante de entrega.");
@@ -82,6 +85,9 @@ public class OcorrenciaService {
                 return new ResultadoRegistro(paraResponse(existente.get(), entrega.getStatus()), false);
             }
         }
+        // Depois do retorno idempotente: o reenvio de quem registrou continua valendo, mesmo com a entrega ja reaberta
+        // (sem motorista). Uma ocorrencia nova so vem do motorista responsavel ou da empresa.
+        EntregaService.exigirAcesso(entrega, usuario);
 
         // RLS (motivo_ocorrencia) ja garante que um motivo de outro tenant e
         // invisivel aqui - buscarAtivoOuFalhar retorna 404 tanto para "nao

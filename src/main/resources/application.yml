@@ -64,6 +64,10 @@ milebag:
     expiration-minutes: ${MILEBAG_JWT_EXPIRATION_MINUTES:60}
   armazenamento:
     diretorio-base: ${MILEBAG_STORAGE_DIR:./storage}
+  acompanhamento:
+    # Dias em que o link publico "Acompanhe sua bagagem" vale depois de criado (auditoria de seguranca, 2026-12):
+    # cobre a entrega e a pesquisa de satisfacao, sem deixar o link valendo para sempre.
+    validade-dias: ${MILEBAG_ACOMPANHAMENTO_VALIDADE_DIAS:30}
   ocr:
     # Dados de treino do Tesseract (pacote de idioma) - ver research.md da
     # feature 001, secao 4.

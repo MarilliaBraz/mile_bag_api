@@ -39,6 +39,9 @@ import com.marillia.milebag.business.sincronizacao.model.PayloadViagemIniciada;
 import com.marillia.milebag.business.viagem.model.IniciarViagemRequest;
 import com.marillia.milebag.business.viagem.model.TrajetoIniciadoResponse;
 import com.marillia.milebag.business.viagem.service.ViagemService;
+import com.marillia.milebag.core.config.security.AuthenticatedUser;
+import com.marillia.milebag.core.config.security.Papeis;
+import com.marillia.milebag.core.config.security.TenantContext;
 import com.marillia.milebag.core.exception.RegraNegocioException;
 
 /**
@@ -93,6 +96,11 @@ public class SincronizacaoEventoDispatcher {
      * - erro de cast para uuid numa conexao reaproveitada, ou resultado vazio
      * silencioso numa conexao nova.
      */
+    /** Quem envia o lote e o motorista: as acoes so valem nas entregas dele (auditoria de seguranca, 2026-12). */
+    private static AuthenticatedUser comoMotorista(UUID motoristaId) {
+        return new AuthenticatedUser(motoristaId, TenantContext.get(), Papeis.MOTORISTA);
+    }
+
     @Transactional(readOnly = true)
     public Optional<EventoSincronizado> buscarProcessado(UUID idLocal) {
         return eventoSincronizadoRepository.findById(idLocal);
@@ -105,11 +113,11 @@ public class SincronizacaoEventoDispatcher {
             case BDO_CAPTURADO -> throw new RegraNegocioException(
                     "A captura do BDO por foto foi desativada. A empresa inclui o BDO pelo painel.");
             case ENTREGA_AUTOATRIBUIDA -> despacharEntregaAutoatribuida(evento, motoristaId, resolvidosNesteLote);
-            case ROTA_ESCOLHIDA -> despacharRotaEscolhida(evento, resolvidosNesteLote);
-            case VIAGEM_INICIADA -> despacharViagemIniciada(evento, resolvidosNesteLote);
-            case BAGAGEM_CARONA_VINCULADA -> despacharBagagemCaronaVinculada(evento, resolvidosNesteLote);
+            case ROTA_ESCOLHIDA -> despacharRotaEscolhida(evento, motoristaId, resolvidosNesteLote);
+            case VIAGEM_INICIADA -> despacharViagemIniciada(evento, motoristaId, resolvidosNesteLote);
+            case BAGAGEM_CARONA_VINCULADA -> despacharBagagemCaronaVinculada(evento, motoristaId, resolvidosNesteLote);
             case COMPROVANTE_REGISTRADO -> despacharComprovanteRegistrado(evento, motoristaId, resolvidosNesteLote);
-            case OCORRENCIA_REGISTRADA -> despacharOcorrenciaRegistrada(evento, resolvidosNesteLote);
+            case OCORRENCIA_REGISTRADA -> despacharOcorrenciaRegistrada(evento, motoristaId, resolvidosNesteLote);
             case RETIRADA_REGISTRADA -> despacharRetiradaRegistrada(evento, motoristaId, resolvidosNesteLote);
         };
 
@@ -124,26 +132,29 @@ public class SincronizacaoEventoDispatcher {
         return resposta.id();
     }
 
-    private UUID despacharRotaEscolhida(EventoSincronizacaoRequest evento, Map<UUID, UUID> resolvidos) {
+    private UUID despacharRotaEscolhida(EventoSincronizacaoRequest evento, UUID motoristaId, Map<UUID, UUID> resolvidos) {
         PayloadRotaEscolhida payload = converter(evento, PayloadRotaEscolhida.class);
         UUID entregaId = resolverReferencia(payload.entregaId(), resolvidos);
         SelecionarRotaRequest request =
                 new SelecionarRotaRequest(payload.tipoSelecao(), payload.alternativaId(), payload.tracadoManual(), payload.justificativa());
+        entregaService.exigirAcesso(entregaId, comoMotorista(motoristaId));
         rotaService.selecionar(entregaId, request);
         return entregaId;
     }
 
-    private UUID despacharViagemIniciada(EventoSincronizacaoRequest evento, Map<UUID, UUID> resolvidos) {
+    private UUID despacharViagemIniciada(EventoSincronizacaoRequest evento, UUID motoristaId, Map<UUID, UUID> resolvidos) {
         PayloadViagemIniciada payload = converter(evento, PayloadViagemIniciada.class);
         UUID entregaId = resolverReferencia(payload.entregaId(), resolvidos);
+        entregaService.exigirAcesso(entregaId, comoMotorista(motoristaId));
         TrajetoIniciadoResponse resposta = viagemService.iniciarViagem(entregaId, new IniciarViagemRequest(payload.lat(), payload.lng()), true);
         return resposta.id();
     }
 
-    private UUID despacharBagagemCaronaVinculada(EventoSincronizacaoRequest evento, Map<UUID, UUID> resolvidos) {
+    private UUID despacharBagagemCaronaVinculada(EventoSincronizacaoRequest evento, UUID motoristaId, Map<UUID, UUID> resolvidos) {
         PayloadBagagemCaronaVinculada payload = converter(evento, PayloadBagagemCaronaVinculada.class);
         UUID entregaId = resolverReferencia(payload.entregaId(), resolvidos);
         UUID bdoId = resolverReferencia(payload.bdoId(), resolvidos);
+        entregaService.exigirAcesso(entregaId, comoMotorista(motoristaId));
         BagagemCarona bagagemCarona = bagagemCaronaService.vincular(entregaId, bdoId);
         return bagagemCarona.getId();
     }
@@ -174,7 +185,7 @@ public class SincronizacaoEventoDispatcher {
         return comprovante.getId();
     }
 
-    private UUID despacharOcorrenciaRegistrada(EventoSincronizacaoRequest evento, Map<UUID, UUID> resolvidos) {
+    private UUID despacharOcorrenciaRegistrada(EventoSincronizacaoRequest evento, UUID motoristaId, Map<UUID, UUID> resolvidos) {
         PayloadOcorrenciaRegistrada payload = converter(evento, PayloadOcorrenciaRegistrada.class);
         UUID entregaId = resolverReferencia(payload.entregaId(), resolvidos);
         OcorrenciaResponse resposta = ocorrenciaService.registrar(
@@ -182,7 +193,8 @@ public class SincronizacaoEventoDispatcher {
                 payload.motivoOcorrenciaId(),
                 payload.descricaoAdicional(),
                 evento.idLocal().toString(),
-                JanelaReagendamento.deCampos(payload.janelaInicio(), payload.janelaFim()));
+                JanelaReagendamento.deCampos(payload.janelaInicio(), payload.janelaFim()),
+                comoMotorista(motoristaId));
         return resposta.id();
     }
 
