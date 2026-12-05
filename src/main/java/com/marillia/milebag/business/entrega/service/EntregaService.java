@@ -78,6 +78,11 @@ public class EntregaService {
         if (usuario != null && Papeis.ADMINISTRADOR_TENANT.equals(usuario.papel())) {
             return;
         }
+        // V47: o cancelamento tira o motorista da entrega. Quem estava nela ve o motivo (409), nao um "nao
+        // pertence" generico - a mesma ordem do detalhe da entrega (PainelEntregasService.consultarDetalhe).
+        if (usuario != null && Papeis.MOTORISTA.equals(usuario.papel())) {
+            exigirNaoCancelada(entrega);
+        }
         boolean motoristaResponsavel = usuario != null && Papeis.MOTORISTA.equals(usuario.papel())
                 && usuario.userId().equals(entrega.getMotoristaResponsavel());
         if (!motoristaResponsavel) {
