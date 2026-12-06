@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.stereotype.Component;
 
+import com.marillia.milebag.core.config.security.RegistroSeguranca;
 import com.marillia.milebag.core.exception.LoginBloqueadoException;
 
 /**
@@ -67,12 +68,16 @@ public class LimitadorTentativasLogin {
     }
 
     public void registrarFalha(String login) {
-        registrar(porLogin, chave(login), MAXIMO_FALHAS);
+        if (registrar(porLogin, chave(login), MAXIMO_FALHAS)) {
+            RegistroSeguranca.bloqueioIniciado("login", login);
+        }
     }
 
     public void registrarFalhaIp(String ip) {
         if (ip != null) {
-            registrar(porIp, ip, MAXIMO_FALHAS_POR_IP);
+            if (registrar(porIp, ip, MAXIMO_FALHAS_POR_IP)) {
+                RegistroSeguranca.bloqueioIniciado("ip", ip);
+            }
         }
     }
 
@@ -96,15 +101,17 @@ public class LimitadorTentativasLogin {
         }
     }
 
-    private void registrar(Map<String, Estado> mapa, String chave, int maximo) {
+    /** @return se esta falha foi a que comecou o bloqueio (para o registro de seguranca sair uma vez, nao a cada tentativa). */
+    private boolean registrar(Map<String, Estado> mapa, String chave, int maximo) {
         Instant agora = relogio.instant();
         if (mapa.size() >= LIMITE_ENTRADAS) {
             mapa.entrySet().removeIf(entrada -> entrada.getValue().expiradoEm(agora));
         }
-        mapa.compute(chave, (k, atual) -> {
+        Estado novo = mapa.compute(chave, (k, atual) -> {
             int falhas = atual == null || atual.expiradoEm(agora) ? 1 : atual.falhas() + 1;
             return new Estado(falhas, agora, falhas >= maximo ? agora.plus(BLOQUEIO) : null);
         });
+        return novo.falhas() == maximo;
     }
 
     private String chave(String login) {

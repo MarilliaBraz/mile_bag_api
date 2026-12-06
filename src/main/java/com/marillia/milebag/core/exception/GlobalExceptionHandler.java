@@ -19,6 +19,10 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.marillia.milebag.core.config.security.RegistroSeguranca;
+
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * Converte toda excecao em {@code application/problem+json} (RFC 7807), com
  * um {@code type} estavel para o front-end decidir a acao e um {@code
@@ -93,7 +97,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(AcessoNegadoException.class)
-    public ProblemDetail handleAcessoNegado(AcessoNegadoException ex) {
+    public ProblemDetail handleAcessoNegado(AcessoNegadoException ex, HttpServletRequest request) {
+        RegistroSeguranca.acessoNegado(request);
         return problema(HttpStatus.FORBIDDEN, "acesso-negado", ex.getMessage());
     }
 

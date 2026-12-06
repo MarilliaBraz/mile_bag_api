@@ -15,6 +15,7 @@ import com.marillia.milebag.business.tenant.repository.UsuarioLoginRepository;
 import com.marillia.milebag.business.tenant.repository.UsuarioPlataformaRepository;
 import com.marillia.milebag.business.tenant.repository.UsuarioRepository;
 import com.marillia.milebag.core.config.security.JwtService;
+import com.marillia.milebag.core.config.security.RegistroSeguranca;
 import com.marillia.milebag.core.config.security.Papeis;
 import com.marillia.milebag.core.config.security.TenantContext;
 import com.marillia.milebag.core.exception.CredenciaisInvalidasException;
@@ -80,10 +81,12 @@ public class AutenticacaoService {
         if (credencial.isEmpty()) {
             limitador.registrarFalha(loginNormalizado);
             limitador.registrarFalhaIp(ip);
+            RegistroSeguranca.loginRecusado(loginNormalizado, ip);
             throw new CredenciaisInvalidasException();
         }
         limitador.registrarSucesso(loginNormalizado);
         Credencial c = credencial.get();
+        RegistroSeguranca.loginAceito(c.usuarioId(), c.tenantId(), c.papel(), ip);
         return new Sessao(jwtService.gerarToken(c.usuarioId(), c.tenantId(), c.papel()), c.papel());
     }
 

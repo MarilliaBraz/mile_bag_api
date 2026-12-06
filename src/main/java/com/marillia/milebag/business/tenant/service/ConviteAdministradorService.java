@@ -99,7 +99,8 @@ public class ConviteAdministradorService {
                 new ConviteAdministrador(tokenConviteGenerator.gerar(), tenantId, emailDestinatario, expiraEm));
 
         enviarEmailBestEffort(convite);
-        log.info("Convite {} criado para o tenant {} (expira em {})", convite.getToken(), tenantId, expiraEm);
+        // O token e a credencial do convite (vale como senha ate ser usado): nunca vai para o log.
+        log.info("Convite criado para o tenant {} (expira em {})", tenantId, expiraEm);
         return convite;
     }
 
@@ -158,7 +159,7 @@ public class ConviteAdministradorService {
 
         convite.marcarUsado();
         conviteAdministradorRepository.save(convite);
-        log.info("Convite {} ativado - administrador criado para o tenant {}", token, convite.getTenantId());
+        log.info("Convite ativado - administrador criado para o tenant {}", convite.getTenantId());
     }
 
     /** PENDENTE (nao expirado) e o unico status que segue em frente; qualquer outro lanca a excecao correspondente (404/410/409). */

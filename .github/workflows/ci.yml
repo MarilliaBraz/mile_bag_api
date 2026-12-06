@@ -27,3 +27,22 @@ jobs:
       # Os testes de banco sobem o PostgreSQL com Testcontainers (Docker ja vem no runner).
       - name: mvn verify
         run: mvn -B -ntp verify
+
+  dependencias:
+    name: Vulnerabilidades nas dependências
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # OSV-Scanner (Google): confere o pom.xml, com as dependências transitivas, na base pública de vulnerabilidades
+      # OSV. Não precisa de chave de API. O binário é conferido pelo SHA256 publicado na própria versão.
+      - name: OSV-Scanner
+        env:
+          OSV_VERSAO: "2.7.1"
+        run: |
+          base="https://github.com/google/osv-scanner/releases/download/v${OSV_VERSAO}"
+          curl -sSfLO "$base/osv-scanner_linux_amd64"
+          curl -sSfLO "$base/osv-scanner_SHA256SUMS"
+          grep " osv-scanner_linux_amd64$" osv-scanner_SHA256SUMS | sha256sum -c -
+          chmod +x osv-scanner_linux_amd64
+          ./osv-scanner_linux_amd64 scan source --lockfile pom.xml

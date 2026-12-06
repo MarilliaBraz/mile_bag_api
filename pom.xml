@@ -23,6 +23,14 @@
     <springdoc.version>2.8.17</springdoc.version>
     <jjwt.version>0.12.6</jjwt.version>
     <pdfbox.version>2.0.30</pdfbox.version>
+    <!-- Correcoes de seguranca (OSV-Scanner, 2026-12): versoes de correcao dentro da mesma linha do Spring Boot 3.5.
+         Tirar daqui quando o Spring Boot trouxer versao igual ou maior. -->
+    <tomcat.version>10.1.62</tomcat.version>
+    <jackson-bom.version>2.21.9</jackson-bom.version>
+    <postgresql.version>42.7.15</postgresql.version>
+    <log4j2.version>2.25.6</log4j2.version>
+    <commons-lang3.version>3.18.0</commons-lang3.version>
+    <commons-compress.version>1.28.0</commons-compress.version>
   </properties>
 
   <dependencies>
@@ -107,11 +115,25 @@
       <groupId>nl.martijndwars</groupId>
       <artifactId>web-push</artifactId>
       <version>5.1.1</version>
+      <exclusions>
+        <!-- So o PushAsyncService usa o async-http-client (e o Netty que vem com ele); o Milebag usa o PushService
+             sincrono. Sem ele saem do classpath 2 bibliotecas com vulnerabilidades conhecidas (OSV, 2026-12). -->
+        <exclusion>
+          <groupId>org.asynchttpclient</groupId>
+          <artifactId>async-http-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <!-- Assinatura VAPID do web-push; a 0.7.0 que ele traz tem vulnerabilidades conhecidas. -->
+      <groupId>org.bitbucket.b_c</groupId>
+      <artifactId>jose4j</artifactId>
+      <version>0.9.7</version>
     </dependency>
     <dependency>
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcprov-jdk18on</artifactId>
-      <version>1.78.1</version>
+      <version>1.87</version>
     </dependency>
 
     <!-- Leitura da etiqueta de bagagem (HU34): codigo de barras (ZXing) e GPS gravado na foto (EXIF) - Apache 2.0, sem custo (RNF08) -->
@@ -176,6 +198,12 @@
         <version>1.20.2</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <!-- Vem do Testcontainers (so testes); a 1.24.0 tem vulnerabilidades conhecidas. -->
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-compress</artifactId>
+        <version>${commons-compress.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

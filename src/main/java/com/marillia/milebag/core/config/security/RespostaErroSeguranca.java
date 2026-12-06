@@ -26,11 +26,13 @@ public class RespostaErroSeguranca implements AuthenticationEntryPoint, AccessDe
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException excecao) throws IOException {
+        RegistroSeguranca.sessaoInvalida(request);
         escrever(response, HttpStatus.UNAUTHORIZED, "sessao-expirada", "Sua sessao expirou ou nao e valida. Entre de novo para continuar.");
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException excecao) throws IOException {
+        RegistroSeguranca.acessoNegado(request);
         escrever(response, HttpStatus.FORBIDDEN, "acesso-negado", "Voce nao tem permissao para esta acao.");
     }
 
