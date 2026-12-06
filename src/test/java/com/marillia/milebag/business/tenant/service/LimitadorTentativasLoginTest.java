@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.tenant.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -10,8 +11,14 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import com.marillia.milebag.core.config.security.RegistroSeguranca;
 import com.marillia.milebag.core.exception.LoginBloqueadoException;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /** Auditoria de seguranca (2026-12): limite por IP, falhas que expiram e acerto que nao libera o IP. */
 class LimitadorTentativasLoginTest {
@@ -95,5 +102,23 @@ class LimitadorTentativasLoginTest {
         }
 
         assertThatCode(() -> limitador.verificarIp(null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void registraOInicioDoBloqueioUmaVezSoComOLoginMascarado() {
+        Logger logger = (Logger) LoggerFactory.getLogger(RegistroSeguranca.LOGGER);
+        ListAppender<ILoggingEvent> eventos = new ListAppender<>();
+        eventos.start();
+        logger.addAppender(eventos);
+        try {
+            for (int i = 0; i < LimitadorTentativasLogin.MAXIMO_FALHAS + 3; i++) {
+                limitador.registrarFalha("joao.silva@empresa.com");
+            }
+
+            assertThat(eventos.list).singleElement().extracting(ILoggingEvent::getFormattedMessage)
+                    .asString().contains("bloqueio-login", "jo***").doesNotContain("silva");
+        } finally {
+            logger.detachAppender(eventos);
+        }
     }
 }

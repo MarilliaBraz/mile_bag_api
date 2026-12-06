@@ -1,0 +1,13 @@
+# Avisa (com um pull request) quando sai versão nova de uma dependência ou de uma action do CI. Os alertas de
+# vulnerabilidade do GitHub usam esta mesma lista. Nada é aceito sozinho: cada PR passa pelo CI e pela homologação.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
