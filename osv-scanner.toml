@@ -1,0 +1,18 @@
+# Alertas do OSV-Scanner que NAO se aplicam ao Milebag (revisao de seguranca de 2026-12).
+# A correcao so existe no Spring Framework 7 (Spring Boot 4); o Spring Boot 3.5.16 e o ultimo da linha 3.5.
+# Cada excecao vence em 2027-06-30: ate la, migrar para o Spring Boot 4 ou reavaliar.
+
+[[IgnoredVulns]]
+id = "GHSA-549f-4rpc-3rw9"
+ignoreUntil = 2027-06-30
+reason = "CVE-2026-59281 (XSS via EscapedErrors): so afeta paginas HTML geradas no servidor (JSP/templates). A API so devolve JSON; os erros de campo saem como JSON no GlobalExceptionHandler."
+
+[[IgnoredVulns]]
+id = "GHSA-j9f9-w8pj-32f8"
+ignoreUntil = 2027-06-30
+reason = "CVE-2026-47890 (SSE com fragmentos): exige SseEmitter renderizando fragmentos de view. O Milebag nao usa SSE nem views."
+
+[[IgnoredVulns]]
+id = "GHSA-pc63-qcmh-9cmg"
+ignoreUntil = 2027-06-30
+reason = "CVE-2026-47884 (XsltView): exige XsltView. O Milebag nao usa XSLT nem views."
