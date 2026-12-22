@@ -145,7 +145,7 @@ public class BdoEmailListener {
     private void processarParaEmpresa(Message mensagem, TenantEmailBdo caixa) throws MessagingException, IOException {
         String remetente = ConteudoEmailBdo.remetente(mensagem);
         String assunto = ConteudoEmailBdo.assunto(mensagem);
-        if (!ConteudoEmailBdo.remetentePermitido(remetente, caixa.getRemetentesPermitidos())) {
+        if (!remetenteAceito(mensagem, remetente, caixa)) {
             log.warn("E-mail de BDO para {} de remetente nao autorizado ({}) - nao criado.", caixa.getEndereco(), remetente);
             avisoRecusado.avisar(Motivo.REMETENTE_NAO_AUTORIZADO, remetente, assunto);
             return;
@@ -164,6 +164,16 @@ public class BdoEmailListener {
         if (!bdoService.criarAutomatico(campos.get(), corpo)) {
             avisoRecusado.avisar(Motivo.NUMERO_REPETIDO, remetente, assunto);
         }
+    }
+
+    /** Com lista de remetentes, o remetente precisa estar nela e ter sido confirmado pelo servidor que recebeu. */
+    private boolean remetenteAceito(Message mensagem, String remetente, TenantEmailBdo caixa) throws MessagingException {
+        String permitidos = caixa.getRemetentesPermitidos();
+        if (permitidos == null || permitidos.isBlank()) {
+            return true;
+        }
+        return ConteudoEmailBdo.remetentePermitido(remetente, permitidos)
+                && ConteudoEmailBdo.remetenteAutenticado(mensagem, remetente, imapProperties.servidorAutenticacao());
     }
 
     private void marcarComoLido(Message mensagem) {

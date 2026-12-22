@@ -88,6 +88,58 @@ class ConteudoEmailBdoTest {
         assertThat(ConteudoEmailBdo.assunto(mensagem)).isEqualTo("(sem assunto)");
     }
 
+    @Test
+    void remetenteSoValeComDmarcOuDkimConfirmadoPeloServidorQueRecebeu() throws Exception {
+        MimeMessage aprovada = new MimeMessage(sessao);
+        aprovada.addHeader("Authentication-Results", "mx.google.com;\r\n       dkim=pass header.i=@latam.com header.s=s1;"
+                + "\r\n       dmarc=pass (p=REJECT) header.from=latam.com");
+        MimeMessage soDkimDoSubdominio = new MimeMessage(sessao);
+        soDkimDoSubdominio.addHeader("Authentication-Results", "mx.google.com; dkim=pass header.d=latam.com; spf=fail");
+
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(aprovada, "bdo@latam.com", "mx.google.com")).isTrue();
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(soDkimDoSubdominio, "bdo@br.latam.com", "mx.google.com")).isTrue();
+    }
+
+    @Test
+    void remetenteForjadoNaoPassaNemComCabecalhoFalsoMaisAbaixo() throws Exception {
+        MimeMessage forjada = new MimeMessage(sessao);
+        forjada.addHeader("Authentication-Results", "mx.google.com; dkim=none; spf=softfail; dmarc=fail header.from=latam.com");
+        forjada.addHeader("Authentication-Results", "mx.google.com; dmarc=pass header.from=latam.com");
+        MimeMessage outroServidor = new MimeMessage(sessao);
+        outroServidor.addHeader("Authentication-Results", "golpe.com; dmarc=pass header.from=latam.com");
+        MimeMessage dkimDeOutroDominio = new MimeMessage(sessao);
+        dkimDeOutroDominio.addHeader("Authentication-Results", "mx.google.com; dkim=pass header.d=golpelatam.com");
+
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(forjada, "bdo@latam.com", "mx.google.com")).isFalse();
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(outroServidor, "bdo@latam.com", "mx.google.com")).isFalse();
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(dkimDeOutroDominio, "bdo@latam.com", "mx.google.com")).isFalse();
+        assertThat(ConteudoEmailBdo.remetenteAutenticado(new MimeMessage(sessao), "bdo@latam.com", "mx.google.com")).isFalse();
+    }
+
+    @Test
+    void maisDeUmRemetenteNaoIdentificaNinguem() throws Exception {
+        MimeMessage mensagem = new MimeMessage(sessao);
+        mensagem.addFrom(InternetAddress.parse("bdo@latam.com, golpe@x.com"));
+
+        assertThat(ConteudoEmailBdo.remetente(mensagem)).isNull();
+    }
+
+    @Test
+    void partesAninhadasDemaisRecusamOEmailEmVezDeTravarALeitura() throws Exception {
+        MimeMultipart atual = new MimeMultipart("mixed");
+        atual.addBodyPart(parte(TELEX, "text/plain; charset=UTF-8"));
+        for (int i = 0; i < ConteudoEmailBdo.PROFUNDIDADE_MAXIMA + 2; i++) {
+            MimeBodyPart embrulho = new MimeBodyPart();
+            embrulho.setContent(atual);
+            atual = new MimeMultipart("mixed");
+            atual.addBodyPart(embrulho);
+        }
+        MimeMessage mensagem = relido(mensagemCom(atual));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ConteudoEmailBdo.texto(mensagem))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private MimeMessage mensagemCom(MimeMultipart conteudo) throws Exception {
         MimeMessage mensagem = new MimeMessage(sessao);
         mensagem.setContent(conteudo);

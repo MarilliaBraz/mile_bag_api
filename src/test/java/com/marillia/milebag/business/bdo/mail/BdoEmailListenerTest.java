@@ -97,6 +97,34 @@ class BdoEmailListenerTest {
     }
 
     @Test
+    void remetenteDaListaSemConfirmacaoDoServidorERecusado() throws Exception {
+        caixa.setRemetentesPermitidos("@latam.com");
+        when(imapProperties.servidorAutenticacao()).thenReturn("mx.google.com");
+        MimeMessage forjada = mensagem("bdo@latam.com", ENDERECO);
+        forjada.addHeader("Authentication-Results", "mx.google.com; spf=softfail; dmarc=fail header.from=latam.com");
+
+        listener.processarMensagem(forjada, Map.of(ENDERECO, caixa));
+
+        verify(aviso).avisar(Motivo.REMETENTE_NAO_AUTORIZADO, "bdo@latam.com", "BDO GYNLA10001");
+        verifyNoInteractions(bdoTelexParser, bdoService);
+    }
+
+    @Test
+    void remetenteDaListaConfirmadoPeloServidorCriaOBdo() throws Exception {
+        caixa.setRemetentesPermitidos("@latam.com");
+        when(imapProperties.servidorAutenticacao()).thenReturn("mx.google.com");
+        MimeMessage legitima = mensagem("bdo@latam.com", ENDERECO);
+        legitima.addHeader("Authentication-Results", "mx.google.com; dmarc=pass (p=REJECT) header.from=latam.com");
+        when(bdoTelexParser.parsear(anyString())).thenReturn(Optional.of(CAMPOS));
+        when(bdoService.criarAutomatico(eq(CAMPOS), anyString())).thenReturn(true);
+
+        listener.processarMensagem(legitima, Map.of(ENDERECO, caixa));
+
+        verify(bdoService).criarAutomatico(eq(CAMPOS), anyString());
+        verifyNoInteractions(aviso);
+    }
+
+    @Test
     void textoNaoReconhecidoAvisaEmVezDeSoIrParaOLog() throws Exception {
         MimeMessage mensagem = mensagem("bdo@cia.com", ENDERECO);
         when(bdoTelexParser.parsear(anyString())).thenReturn(Optional.empty());

@@ -30,6 +30,12 @@ final class ConteudoEmailBdo {
     private static final Pattern TAG_HTML = Pattern.compile("<[^>]+>");
     private static final Pattern ESPACOS_NO_FIM = Pattern.compile("[ \\t]+\\n");
 
+    /** Limites contra e-mail feito para travar a leitura: tamanho total, HTML antes das expressoes e partes aninhadas. */
+    static final int TAMANHO_MAXIMO_EMAIL = 10 * 1024 * 1024;
+    static final int TAMANHO_MAXIMO_HTML = 200_000;
+    static final int PROFUNDIDADE_MAXIMA = 10;
+    static final int PARTES_MAXIMAS = 100;
+
     private ConteudoEmailBdo() {
     }
 
@@ -38,22 +44,42 @@ final class ConteudoEmailBdo {
      * anexo de texto. Vazio se nada disso existir.
      */
     static String texto(Part mensagem) throws MessagingException, IOException {
-        String texto = procurar(mensagem, Tipo.TEXTO);
+        if (mensagem.getSize() > TAMANHO_MAXIMO_EMAIL) {
+            throw new IllegalStateException("E-mail de BDO maior que o limite (" + mensagem.getSize() + " bytes).");
+        }
+        String texto = procurar(mensagem, Tipo.TEXTO, new Contagem());
         if (texto.isBlank()) {
-            texto = semHtml(procurar(mensagem, Tipo.HTML));
+            texto = semHtml(procurar(mensagem, Tipo.HTML, new Contagem()));
         }
         if (texto.isBlank()) {
-            texto = procurar(mensagem, Tipo.ANEXO_TEXTO);
+            texto = procurar(mensagem, Tipo.ANEXO_TEXTO, new Contagem());
         }
         return texto;
     }
 
     private enum Tipo { TEXTO, HTML, ANEXO_TEXTO }
 
-    private static String procurar(Part parte, Tipo tipo) throws MessagingException, IOException {
+    /** Partes ja visitadas numa busca; passar do limite marca o e-mail como recusado em vez de repetir a cada ciclo. */
+    private static final class Contagem {
+        private int partes;
+
+        void visitar(int profundidade) {
+            if (++partes > PARTES_MAXIMAS || profundidade > PROFUNDIDADE_MAXIMA) {
+                throw new IllegalStateException("E-mail de BDO com partes demais ou aninhadas demais.");
+            }
+        }
+    }
+
+    private static String procurar(Part parte, Tipo tipo, Contagem contagem) throws MessagingException, IOException {
+        return procurar(parte, tipo, contagem, 0);
+    }
+
+    private static String procurar(Part parte, Tipo tipo, Contagem contagem, int profundidade)
+            throws MessagingException, IOException {
+        contagem.visitar(profundidade);
         if (parte.isMimeType("multipart/*") && parte.getContent() instanceof Multipart multipart) {
             for (int i = 0; i < multipart.getCount(); i++) {
-                String achado = procurar(multipart.getBodyPart(i), tipo);
+                String achado = procurar(multipart.getBodyPart(i), tipo, contagem, profundidade + 1);
                 if (!achado.isBlank()) {
                     return achado;
                 }
@@ -61,7 +87,7 @@ final class ConteudoEmailBdo {
             return "";
         }
         if (parte.isMimeType("message/rfc822") && parte.getContent() instanceof Part encaminhada) {
-            return procurar(encaminhada, tipo);
+            return procurar(encaminhada, tipo, contagem, profundidade + 1);
         }
         boolean anexo = Part.ATTACHMENT.equalsIgnoreCase(parte.getDisposition());
         boolean combina = switch (tipo) {
@@ -76,7 +102,8 @@ final class ConteudoEmailBdo {
         if (html.isBlank()) {
             return "";
         }
-        String texto = BLOCO_INVISIVEL.matcher(html).replaceAll("");
+        String limitado = html.length() > TAMANHO_MAXIMO_HTML ? html.substring(0, TAMANHO_MAXIMO_HTML) : html;
+        String texto = BLOCO_INVISIVEL.matcher(limitado).replaceAll("");
         texto = QUEBRA_HTML.matcher(texto).replaceAll("\n");
         texto = TAG_HTML.matcher(texto).replaceAll("");
         texto = texto.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
@@ -105,13 +132,65 @@ final class ConteudoEmailBdo {
         return enderecos;
     }
 
-    /** Endereco do remetente em minusculas, ou nulo se o e-mail nao informar um valido. */
+    /** Endereco do remetente em minusculas, ou nulo se o e-mail nao informar um - ou informar mais de um - valido. */
     static String remetente(Message mensagem) throws MessagingException {
         Address[] de = mensagem.getFrom();
-        if (de == null || de.length == 0) {
+        if (de == null || de.length != 1) {
             return null;
         }
         return endereco(de[0]);
+    }
+
+    /**
+     * O "De" de um e-mail pode ser forjado por qualquer um; so vale se o servidor que o recebeu (o primeiro cabecalho
+     * {@code Authentication-Results}, que ele acrescenta no topo, com o nome dele) confirmou o dominio do remetente:
+     * DMARC aprovado para esse dominio, ou assinatura DKIM aprovada do mesmo dominio (que sobrevive ao encaminhamento).
+     * Cabecalhos do mesmo nome que o remetente tenha posto mais abaixo sao ignorados.
+     */
+    static boolean remetenteAutenticado(Message mensagem, String remetente, String servidorAutenticacao)
+            throws MessagingException {
+        String[] resultados = mensagem.getHeader("Authentication-Results");
+        if (remetente == null || resultados == null || resultados.length == 0 || servidorAutenticacao == null) {
+            return false;
+        }
+        String topo = resultados[0].replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        int fimServidor = topo.indexOf(';');
+        if (fimServidor < 0 || !topo.substring(0, fimServidor).strip().equals(servidorAutenticacao.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        String dominio = remetente.substring(remetente.indexOf('@') + 1);
+        for (String metodo : topo.substring(fimServidor + 1).split(";")) {
+            if (aprovaODominio(metodo.strip(), dominio)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean aprovaODominio(String metodo, String dominio) {
+        if (metodo.startsWith("dmarc=pass")) {
+            return dominio.equals(valor(metodo, "header.from="));
+        }
+        if (metodo.startsWith("dkim=pass")) {
+            String assinante = valor(metodo, "header.d=");
+            if (assinante == null) {
+                String identidade = valor(metodo, "header.i=");
+                assinante = identidade == null ? null : identidade.substring(identidade.indexOf('@') + 1);
+            }
+            return assinante != null && !assinante.isEmpty()
+                    && (dominio.equals(assinante) || dominio.endsWith("." + assinante));
+        }
+        return false;
+    }
+
+    private static String valor(String metodo, String chave) {
+        int inicio = metodo.indexOf(chave);
+        if (inicio < 0) {
+            return null;
+        }
+        String resto = metodo.substring(inicio + chave.length());
+        int fim = resto.indexOf(' ');
+        return (fim < 0 ? resto : resto.substring(0, fim)).strip();
     }
 
     /**
