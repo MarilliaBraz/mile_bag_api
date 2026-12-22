@@ -1,6 +1,7 @@
 package com.marillia.milebag.business.integracao.service;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -14,6 +15,10 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -40,6 +45,7 @@ public class EnviadorAvisoIntegracao {
     static final String EVENTO = "processo.etapa";
     private static final Duration TEMPO_CONEXAO = Duration.ofSeconds(5);
     private static final Duration TEMPO_RESPOSTA = Duration.ofSeconds(10);
+    private static final Duration PRAZO_TOTAL = Duration.ofSeconds(15);
 
     /** Envio HTTP; trocado nos testes. */
     interface Transporte {
@@ -118,11 +124,27 @@ public class EnviadorAvisoIntegracao {
         }
     }
 
+    /**
+     * Prazo total por aviso (conexao, envio e resposta): o corpo da resposta nunca e lido - o fluxo e fechado assim que
+     * o status chega - para um servidor lento nao segurar o agendador e atrasar os avisos das outras companhias.
+     */
     private static Transporte padrao() {
         HttpClient cliente = HttpClient.newBuilder()
                 .connectTimeout(TEMPO_CONEXAO)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        return requisicao -> cliente.send(requisicao, HttpResponse.BodyHandlers.discarding()).statusCode();
+        return requisicao -> {
+            CompletableFuture<HttpResponse<InputStream>> resposta = cliente.sendAsync(requisicao, HttpResponse.BodyHandlers.ofInputStream());
+            try {
+                HttpResponse<InputStream> recebida = resposta.get(PRAZO_TOTAL.toMillis(), TimeUnit.MILLISECONDS);
+                recebida.body().close();
+                return recebida.statusCode();
+            } catch (TimeoutException e) {
+                resposta.cancel(true);
+                throw new IOException("Prazo do aviso esgotado.", e);
+            } catch (ExecutionException e) {
+                throw e.getCause() instanceof IOException io ? io : new IOException(e.getCause());
+            }
+        };
     }
 }

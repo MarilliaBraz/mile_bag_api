@@ -3,9 +3,11 @@ package com.marillia.milebag.business.integracao.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -53,20 +55,28 @@ public class AgendadorAvisosIntegracao {
         Instant agora = Instant.now();
         List<AvisoPendente> pendentes = encaminhamentos.avisosPendentes(agora, MAXIMO_TENTATIVAS, LOTE);
         Map<UUID, Optional<WebhookCompanhia>> porCompanhia = new HashMap<>();
+        // Companhia cujo endereco falhou neste ciclo: os outros avisos dela esperam o proximo, sem atrasar as demais.
+        Set<UUID> comFalha = new HashSet<>();
         for (AvisoPendente pendente : pendentes) {
             var processo = pendente.processo();
+            if (comFalha.contains(processo.companhiaId())) {
+                continue;
+            }
             Optional<WebhookCompanhia> webhook = porCompanhia.computeIfAbsent(processo.companhiaId(), webhooks::daCompanhia);
             if (webhook.isEmpty()) {
                 continue;
             }
+            boolean entregue;
             try {
-                if (enviador.enviar(webhook.get(), processo)) {
-                    encaminhamentos.avisoEntregue(processo.id(), processo.etapa());
-                } else {
-                    falhou(pendente, agora);
-                }
+                entregue = enviador.enviar(webhook.get(), processo);
             } catch (RuntimeException e) {
                 log.error("Erro ao avisar o processo {}.", processo.numeroProcesso(), e);
+                entregue = false;
+            }
+            if (entregue) {
+                encaminhamentos.avisoEntregue(processo.id(), processo.etapa());
+            } else {
+                comFalha.add(processo.companhiaId());
                 falhou(pendente, agora);
             }
         }
