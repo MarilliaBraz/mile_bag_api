@@ -85,6 +85,19 @@ class BdoServiceTest {
         assertThat(evento.getValue().numero()).isEqualTo("GYNLA12342");
     }
 
+    /** O mesmo telex reenviado (ou relido depois de uma queda) nao vira outra entrega nem avisa os motoristas de novo. */
+    @Test
+    void criarAutomaticoComNumeroJaExistenteNaoGravaNemAvisa() {
+        when(bdoRepository.buscarPorNumeroNormalizado("GYNLA12342")).thenReturn(List.of(new Bdo()));
+
+        boolean criado = bdoService.criarAutomatico(
+                new CamposExtraidosBdo(" gynla 12342 ", null, null, null, null, null, null), "WM BDO AHL GYNLA12342");
+
+        assertThat(criado).isFalse();
+        verify(bdoRepository, never()).save(any());
+        verifyNoInteractions(eventos);
+    }
+
     @Test
     void empresaIncluiBdoConfirmadoComEnderecoCompletoEAvisaOsMotoristas() {
         devolverOSalvoComIdNoFlush();

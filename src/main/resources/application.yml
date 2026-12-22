@@ -98,6 +98,9 @@ milebag:
     usuario: ${MILEBAG_IMAP_USUARIO:}
     senha: ${MILEBAG_IMAP_SENHA:}
     intervalo-consulta-ms: ${MILEBAG_IMAP_INTERVALO_MS:60000}
+    # Nome com que o servidor da caixa assina o cabecalho Authentication-Results (o Gmail usa mx.google.com): so ele
+    # confirma o remetente de uma empresa com lista de remetentes autorizados.
+    servidor-autenticacao: ${MILEBAG_IMAP_SERVIDOR_AUTENTICACAO:mx.google.com}
   push:
     # Web Push do aviso de BDO novo (HU32) - par VAPID por ambiente, gerado pelo
     # implantar.sh (mile_bag_infra). Vazio = push desligado; o aviso continua

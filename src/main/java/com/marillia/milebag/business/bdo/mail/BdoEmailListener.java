@@ -1,11 +1,11 @@
 package com.marillia.milebag.business.bdo.mail;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
-import java.util.Set;
-import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -13,18 +13,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.marillia.milebag.business.bdo.mail.AvisoBdoEmailRecusado.Motivo;
 import com.marillia.milebag.business.bdo.model.CamposExtraidosBdo;
 import com.marillia.milebag.business.bdo.service.BdoService;
 import com.marillia.milebag.core.config.ImapProperties;
 import com.marillia.milebag.core.config.security.TenantContext;
 
-import jakarta.mail.Address;
-import jakarta.mail.BodyPart;
 import jakarta.mail.Flags;
 import jakarta.mail.Folder;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
-import jakarta.mail.Multipart;
 import jakarta.mail.Session;
 import jakarta.mail.Store;
 import jakarta.mail.search.FlagTerm;
@@ -33,13 +31,16 @@ import jakarta.mail.search.FlagTerm;
  * Monitora, via IMAP, a caixa de entrada compartilhada de recebimento de
  * BDO (RF21) e cria BDOs automaticamente a partir de e-mails reconhecidos.
  *
- * <p>Um unico endereco IMAP recebe todas as caixas {@code bdo-{tenantId}@...}
- * de cada tenant (roteadas pelo servidor de e-mail self-hosted de HU18); o
- * tenant e resolvido aqui comparando o destinatario do e-mail com
- * {@link TenantEmailBdoRepository} - nao ha JWT nesta via de entrada, entao
+ * <p>Um unico endereco IMAP recebe os enderecos de BDO de todas as empresas
+ * (ex.: {@code conta+empresa@...}); a empresa e resolvida comparando os
+ * destinatarios do e-mail - inclusive o cabecalho de entrega, que traz o
+ * nosso endereco quando a mensagem chega por encaminhamento automatico - com
+ * {@link TenantEmailBdoRepository}. Nao ha JWT nesta via de entrada, entao
  * {@link TenantContext} e definido manualmente antes de persistir (mesmo
- * papel que {@code JwtAuthenticationFilter} cumpre para requisicoes HTTP).
- * </p>
+ * papel que {@code JwtAuthenticationFilter} cumpre para requisicoes HTTP).</p>
+ *
+ * <p>Le a pasta INBOX e marca como lidas todas as mensagens que processa: a
+ * conta precisa ser dedicada a BDOs.</p>
  */
 @Component
 public class BdoEmailListener {
@@ -50,16 +51,19 @@ public class BdoEmailListener {
     private final TenantEmailBdoRepository tenantEmailBdoRepository;
     private final BdoTelexParser bdoTelexParser;
     private final BdoService bdoService;
+    private final AvisoBdoEmailRecusado avisoRecusado;
 
     public BdoEmailListener(
             ImapProperties imapProperties,
             TenantEmailBdoRepository tenantEmailBdoRepository,
             BdoTelexParser bdoTelexParser,
-            BdoService bdoService) {
+            BdoService bdoService,
+            AvisoBdoEmailRecusado avisoRecusado) {
         this.imapProperties = imapProperties;
         this.tenantEmailBdoRepository = tenantEmailBdoRepository;
         this.bdoTelexParser = bdoTelexParser;
         this.bdoService = bdoService;
+        this.avisoRecusado = avisoRecusado;
     }
 
     @Scheduled(fixedDelayString = "${milebag.imap.intervalo-consulta-ms:60000}")
@@ -68,8 +72,8 @@ public class BdoEmailListener {
             return;
         }
 
-        Map<String, UUID> tenantPorEndereco = carregarEnderecosPorTenant();
-        if (tenantPorEndereco.isEmpty()) {
+        Map<String, TenantEmailBdo> caixaPorEndereco = carregarCaixasPorEndereco();
+        if (caixaPorEndereco.isEmpty()) {
             return;
         }
 
@@ -81,7 +85,7 @@ public class BdoEmailListener {
             Store store = sessao.getStore("imaps");
             try {
                 store.connect(imapProperties.host(), imapProperties.port(), imapProperties.usuario(), imapProperties.senha());
-                consultarInbox(store, tenantPorEndereco);
+                consultarInbox(store, caixaPorEndereco);
             } finally {
                 store.close();
             }
@@ -90,13 +94,13 @@ public class BdoEmailListener {
         }
     }
 
-    private void consultarInbox(Store store, Map<String, UUID> tenantPorEndereco) throws MessagingException {
+    private void consultarInbox(Store store, Map<String, TenantEmailBdo> caixaPorEndereco) throws MessagingException {
         Folder inbox = store.getFolder("INBOX");
         try {
             inbox.open(Folder.READ_WRITE);
             Message[] mensagensNaoLidas = inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false));
             for (Message mensagem : mensagensNaoLidas) {
-                processarMensagem(mensagem, tenantPorEndereco);
+                processarMensagem(mensagem, caixaPorEndereco);
             }
         } finally {
             // Se open() falhou a pasta segue fechada e close() lancaria IllegalStateException, escondendo o erro real.
@@ -106,94 +110,109 @@ public class BdoEmailListener {
         }
     }
 
-    private void processarMensagem(Message mensagem, Map<String, UUID> tenantPorEndereco) {
+    void processarMensagem(Message mensagem, Map<String, TenantEmailBdo> caixaPorEndereco) {
+        TenantEmailBdo caixa;
         try {
-            String enderecoDestino = resolverEnderecoConhecido(mensagem, tenantPorEndereco.keySet());
-            if (enderecoDestino == null) {
-                log.warn("E-mail recebido nao corresponde a nenhuma caixa de tenant provisionada - ignorado.");
-                mensagem.setFlag(Flags.Flag.SEEN, true);
-                return;
-            }
+            caixa = resolverCaixa(mensagem, caixaPorEndereco);
+        } catch (MessagingException e) {
+            log.error("Falha ao ler os destinatarios de um e-mail de BDO - mantido para nova tentativa.", e);
+            return;
+        }
+        if (caixa == null) {
+            log.warn("E-mail recebido nao corresponde a nenhuma caixa de empresa cadastrada - ignorado.");
+            marcarComoLido(mensagem);
+            return;
+        }
 
-            UUID tenantId = tenantPorEndereco.get(enderecoDestino);
-            String corpo = extrairCorpoTexto(mensagem);
-            processarParaTenant(tenantId, enderecoDestino, corpo);
-
-            mensagem.setFlag(Flags.Flag.SEEN, true);
+        TenantContext.set(caixa.getTenantId());
+        try {
+            processarParaEmpresa(mensagem, caixa);
+            marcarComoLido(mensagem);
         } catch (MessagingException | IOException e) {
             log.error("Falha ao processar e-mail de recebimento de BDO - mantido para nova tentativa.", e);
         } catch (RuntimeException e) {
             // Conteudo que o banco recusa (V49): repetir nao adianta e prenderia os e-mails seguintes a cada ciclo.
-            // Fica lido e registrado; a empresa inclui o BDO pelo painel.
+            // Fica lido e a empresa e avisada para incluir o BDO pelo painel.
             log.error("E-mail de BDO recusado ({}) - marcado como lido para nao travar a caixa; incluir pelo painel.",
                     e.getClass().getSimpleName(), e);
+            avisoRecusado.avisar(Motivo.RECUSADO_PELO_SISTEMA, remetenteOuNulo(mensagem), assuntoOuPadrao(mensagem));
             marcarComoLido(mensagem);
+        } finally {
+            TenantContext.clear();
         }
+    }
+
+    private void processarParaEmpresa(Message mensagem, TenantEmailBdo caixa) throws MessagingException, IOException {
+        String remetente = ConteudoEmailBdo.remetente(mensagem);
+        String assunto = ConteudoEmailBdo.assunto(mensagem);
+        if (!remetenteAceito(mensagem, remetente, caixa)) {
+            log.warn("E-mail de BDO para {} de remetente nao autorizado ({}) - nao criado.", caixa.getEndereco(), remetente);
+            avisoRecusado.avisar(Motivo.REMETENTE_NAO_AUTORIZADO, remetente, assunto);
+            return;
+        }
+
+        String corpo = ConteudoEmailBdo.texto(mensagem);
+        Optional<CamposExtraidosBdo> campos = bdoTelexParser.parsear(corpo);
+        if (campos.isEmpty()) {
+            // FR-007: sem tela de conferencia nesta via, um registro parcial
+            // nao poderia ser corrigido depois - nenhum BDO e criado.
+            log.warn("E-mail para {} nao reconhecido como telex WorldTracer valido "
+                    + "(campos obrigatorios ausentes) - tratamento manual necessario.", caixa.getEndereco());
+            avisoRecusado.avisar(Motivo.NAO_RECONHECIDO, remetente, assunto);
+            return;
+        }
+        if (!bdoService.criarAutomatico(campos.get(), corpo)) {
+            avisoRecusado.avisar(Motivo.NUMERO_REPETIDO, remetente, assunto);
+        }
+    }
+
+    /** Com lista de remetentes, o remetente precisa estar nela e ter sido confirmado pelo servidor que recebeu. */
+    private boolean remetenteAceito(Message mensagem, String remetente, TenantEmailBdo caixa) throws MessagingException {
+        String permitidos = caixa.getRemetentesPermitidos();
+        if (permitidos == null || permitidos.isBlank()) {
+            return true;
+        }
+        return ConteudoEmailBdo.remetentePermitido(remetente, permitidos)
+                && ConteudoEmailBdo.remetenteAutenticado(mensagem, remetente, imapProperties.servidorAutenticacao());
     }
 
     private void marcarComoLido(Message mensagem) {
         try {
             mensagem.setFlag(Flags.Flag.SEEN, true);
         } catch (MessagingException e) {
-            log.warn("Nao foi possivel marcar o e-mail recusado como lido.", e);
+            log.warn("Nao foi possivel marcar o e-mail de BDO como lido.", e);
         }
     }
 
-    private void processarParaTenant(UUID tenantId, String enderecoDestino, String corpo) {
-        TenantContext.set(tenantId);
-        try {
-            Optional<CamposExtraidosBdo> campos = bdoTelexParser.parsear(corpo);
-            if (campos.isPresent()) {
-                bdoService.criarAutomatico(campos.get(), corpo);
-            } else {
-                // FR-007: sem tela de conferencia nesta via, um registro parcial
-                // nao poderia ser corrigido depois - nenhum BDO e criado.
-                log.warn(
-                        "E-mail para {} nao reconhecido como telex WorldTracer valido "
-                                + "(campos obrigatorios ausentes) - tratamento manual necessario.",
-                        enderecoDestino);
-            }
-        } finally {
-            TenantContext.clear();
-        }
-    }
-
-    private String resolverEnderecoConhecido(Message mensagem, Set<String> enderecosConhecidos) throws MessagingException {
-        Address[] destinatarios = mensagem.getAllRecipients();
-        if (destinatarios == null) {
-            return null;
-        }
-        for (Address destinatario : destinatarios) {
-            String endereco = destinatario.toString().toLowerCase();
-            for (String conhecido : enderecosConhecidos) {
-                if (endereco.contains(conhecido.toLowerCase())) {
-                    return conhecido;
-                }
+    private static TenantEmailBdo resolverCaixa(Message mensagem, Map<String, TenantEmailBdo> caixaPorEndereco)
+            throws MessagingException {
+        for (String destinatario : ConteudoEmailBdo.destinatarios(mensagem)) {
+            TenantEmailBdo caixa = caixaPorEndereco.get(destinatario);
+            if (caixa != null) {
+                return caixa;
             }
         }
         return null;
     }
 
-    private String extrairCorpoTexto(Message mensagem) throws MessagingException, IOException {
-        Object conteudo = mensagem.getContent();
-        if (conteudo instanceof String texto) {
-            return texto;
+    private static String remetenteOuNulo(Message mensagem) {
+        try {
+            return ConteudoEmailBdo.remetente(mensagem);
+        } catch (MessagingException e) {
+            return null;
         }
-        if (conteudo instanceof Multipart multipart) {
-            StringBuilder textoCompleto = new StringBuilder();
-            for (int i = 0; i < multipart.getCount(); i++) {
-                BodyPart parte = multipart.getBodyPart(i);
-                if (parte.isMimeType("text/plain")) {
-                    textoCompleto.append(parte.getContent());
-                }
-            }
-            return textoCompleto.toString();
-        }
-        return "";
     }
 
-    private Map<String, UUID> carregarEnderecosPorTenant() {
+    private static String assuntoOuPadrao(Message mensagem) {
+        try {
+            return ConteudoEmailBdo.assunto(mensagem);
+        } catch (MessagingException e) {
+            return "(assunto ilegivel)";
+        }
+    }
+
+    private Map<String, TenantEmailBdo> carregarCaixasPorEndereco() {
         return tenantEmailBdoRepository.findAll().stream()
-                .collect(Collectors.toMap(TenantEmailBdo::getEndereco, TenantEmailBdo::getTenantId));
+                .collect(Collectors.toMap(caixa -> caixa.getEndereco().strip().toLowerCase(Locale.ROOT), Function.identity()));
     }
 }

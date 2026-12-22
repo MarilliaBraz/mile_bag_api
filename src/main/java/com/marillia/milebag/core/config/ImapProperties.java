@@ -12,5 +12,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "milebag.imap")
 public record ImapProperties(
-        boolean habilitado, String host, int port, String usuario, String senha, long intervaloConsultaMs) {
+        boolean habilitado, String host, int port, String usuario, String senha, long intervaloConsultaMs,
+        String servidorAutenticacao) {
 }
