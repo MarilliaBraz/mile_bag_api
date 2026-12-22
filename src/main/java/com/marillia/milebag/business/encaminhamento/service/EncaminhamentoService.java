@@ -49,9 +49,9 @@ public class EncaminhamentoService {
     private static final Logger log = LoggerFactory.getLogger(EncaminhamentoService.class);
 
     /** O numero do processo do WorldTracer (ex.: GRUZZ12345) - so letras e digitos. */
-    private static final Pattern NUMERO_PROCESSO = Pattern.compile("[A-Z0-9]{4,30}");
-    private static final Pattern TELEFONE = Pattern.compile("\\+?[0-9 ()-]{8,30}");
-    private static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
+    static final Pattern NUMERO_PROCESSO = Pattern.compile("[A-Z0-9]{4,30}");
+    static final Pattern TELEFONE = Pattern.compile("\\+?[0-9 ()-]{8,30}");
+    static final Pattern EMAIL = Pattern.compile("[^@\\s]+@[^@\\s]+\\.[^@\\s]+");
 
     private final EncaminhamentoEntregaRepository repository;
     private final BagagemEncontradaRepository bagagemRepository;
@@ -155,7 +155,7 @@ public class EncaminhamentoService {
     }
 
     /** Roda a acao com o tenant da empresa e volta ao da companhia, mesmo se a acao falhar. */
-    private static <T> T naEmpresa(UUID empresaId, Supplier<T> acao) {
+    static <T> T naEmpresa(UUID empresaId, Supplier<T> acao) {
         UUID companhiaId = TenantContext.get();
         TenantContext.set(empresaId);
         try {
@@ -165,7 +165,7 @@ public class EncaminhamentoService {
         }
     }
 
-    private static String obrigatorio(String valor, int maximo, String campo) {
+    static String obrigatorio(String valor, int maximo, String campo) {
         String limpo = valor == null ? "" : valor.strip();
         if (limpo.isEmpty()) {
             throw new RegraNegocioException("Informe " + campo + ".");
@@ -176,7 +176,7 @@ public class EncaminhamentoService {
         return limpo;
     }
 
-    private static String opcional(String valor, Pattern formato, String mensagem) {
+    static String opcional(String valor, Pattern formato, String mensagem) {
         String limpo = valor == null ? "" : valor.strip();
         if (limpo.isEmpty()) {
             return null;
@@ -188,7 +188,7 @@ public class EncaminhamentoService {
     }
 
     /** V64: vazio vale voo domestico. */
-    private static TipoVoo tipoVoo(String valor) {
+    static TipoVoo tipoVoo(String valor) {
         if (valor == null || valor.isBlank()) {
             return TipoVoo.DOMESTICO;
         }

@@ -28,9 +28,12 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final CorsProperties corsProperties;
     private final SessaoValidador sessaoValidador;
+    private final AutenticadorChaveApi autenticadorChaveApi;
 
     // @Lazy: o validador depende de repositorios JPA, e este @Configuration tambem define beans (PasswordEncoder) que outros servicos usam.
-    public SecurityConfig(JwtService jwtService, CorsProperties corsProperties, @Lazy SessaoValidador sessaoValidador) {
+    public SecurityConfig(JwtService jwtService, CorsProperties corsProperties, @Lazy SessaoValidador sessaoValidador,
+            @Lazy AutenticadorChaveApi autenticadorChaveApi) {
+        this.autenticadorChaveApi = autenticadorChaveApi;
         this.sessaoValidador = sessaoValidador;
         this.jwtService = jwtService;
         this.corsProperties = corsProperties;
@@ -137,6 +140,8 @@ public class SecurityConfig {
                         // HU33 (RD19): a companhia aerea tem area propria; o administrador
                         // dela e quem cadastra os funcionarios.
                         .requestMatchers("/api/v1/companhia/funcionarios/**").hasRole(Papeis.ADMINISTRADOR_COMPANHIA)
+                        // V68: chaves de API e endereco do aviso da integracao, so o administrador da companhia.
+                        .requestMatchers("/api/v1/companhia/integracao/**").hasRole(Papeis.ADMINISTRADOR_COMPANHIA)
                         .requestMatchers("/api/v1/companhia/**").hasAnyRole(Papeis.ADMINISTRADOR_COMPANHIA, Papeis.FUNCIONARIO_COMPANHIA)
                         // HU34: lista de aeroportos para o registro de bagagem.
                         // V53: tambem para o administrador da empresa escolher a base pelo nome da cidade.
@@ -147,6 +152,8 @@ public class SecurityConfig {
                         // HU33: o que antes so exigia login e e das empresas de entrega fica
                         // fechado aos perfis da companhia (a RLS ja isolava os dados; isto
                         // tira as funcoes de vista).
+                        // V68: API de integracao das companhias - so com chave de API (ChaveApiAuthenticationFilter).
+                        .requestMatchers("/api/integracao/**").hasRole(Papeis.INTEGRACAO_COMPANHIA)
                         .requestMatchers("/api/v1/entregas/**", "/api/v1/motorista/**", "/api/v1/sync/**")
                         .hasAnyRole(Papeis.ADMINISTRADOR_TENANT, Papeis.MOTORISTA)
                         .anyRequest().authenticated())
@@ -155,6 +162,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(RESPOSTA_ERRO)
                         .accessDeniedHandler(RESPOSTA_ERRO))
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService, sessaoValidador), UsernamePasswordAuthenticationFilter.class)
+                // Depois do JWT: nas rotas de integracao a chave substitui qualquer autenticacao de usuario.
+                .addFilterAfter(new ChaveApiAuthenticationFilter(autenticadorChaveApi), JwtAuthenticationFilter.class)
                 .build();
     }
 

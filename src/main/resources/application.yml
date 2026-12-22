@@ -88,6 +88,11 @@ milebag:
     usuario: ${MILEBAG_SMTP_USUARIO:}
     senha: ${MILEBAG_SMTP_SENHA:}
     remetente: ${MILEBAG_SMTP_REMETENTE:}
+  # V68: aviso automatico (webhook) da API de integracao das companhias aereas.
+  integracao:
+    aviso:
+      habilitado: ${MILEBAG_INTEGRACAO_AVISO_HABILITADO:true}
+      intervalo-ms: ${MILEBAG_INTEGRACAO_AVISO_INTERVALO_MS:30000}
   imap:
     # Caixa de entrada compartilhada de recebimento automatico do BDO (HU02,
     # RF21) - servidor self-hosted de HU18. Desabilitado por padrao ate essa

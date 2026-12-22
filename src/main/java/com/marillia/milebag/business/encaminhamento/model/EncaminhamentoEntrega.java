@@ -27,7 +27,8 @@ public class EncaminhamentoEntrega {
     @Id
     private UUID id;
 
-    @Column(name = "bagagem_id", nullable = false, updatable = false)
+    /** V68: nulo quando veio da integracao (sem bagagem registrada no Milebag). */
+    @Column(name = "bagagem_id", updatable = false)
     private UUID bagagemId;
 
     @Column(name = "companhia_id", nullable = false, updatable = false)
@@ -85,6 +86,21 @@ public class EncaminhamentoEntrega {
     @Column(name = "nao_entregue_em", insertable = false, updatable = false)
     private Instant naoEntregueEm;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false, length = 15)
+    private OrigemEncaminhamento origem = OrigemEncaminhamento.PAINEL;
+
+    /**
+     * V68: ultima etapa avisada ao sistema da companhia (aviso automatico); nula antes do primeiro aviso. Os campos do
+     * aviso so mudam por UPDATE proprio no repositorio, para nunca regravar a etapa que o gatilho acabou de mudar.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "etapa_avisada", insertable = false, updatable = false, length = 30)
+    private EtapaEntrega etapaAvisada;
+
+    @Column(name = "aviso_tentativas", insertable = false, updatable = false)
+    private int avisoTentativas;
+
     public EncaminhamentoEntrega(
             UUID bagagemId, UUID companhiaId, UUID empresaId, UUID bdoId, String numeroProcesso, String passageiroNome, String endereco,
             UUID encaminhadoPor, Instant agora) {
@@ -109,6 +125,16 @@ public class EncaminhamentoEntrega {
         this.encaminhadoPor = encaminhadoPor;
         this.encaminhadoEm = agora;
         this.atualizadoEm = agora;
+    }
+
+    /** V68: o sistema da companhia enviou o processo pela API - sem bagagem registrada no Milebag. */
+    public static EncaminhamentoEntrega daIntegracao(
+            UUID companhiaId, UUID empresaId, UUID bdoId, String numeroProcesso, String passageiroNome, String endereco,
+            UUID chaveId, Instant agora, Instant processoAbertoEm, TipoVoo tipoVoo) {
+        EncaminhamentoEntrega encaminhamento = new EncaminhamentoEntrega(
+                null, companhiaId, empresaId, bdoId, numeroProcesso, passageiroNome, endereco, chaveId, agora, processoAbertoEm, tipoVoo);
+        encaminhamento.origem = OrigemEncaminhamento.INTEGRACAO;
+        return encaminhamento;
     }
 
     /** O BDO ja foi apagado da empresa; a chave estrangeira tambem o anularia. */
