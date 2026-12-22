@@ -33,4 +33,8 @@ public class TenantEmailBdo {
 
     @Column(nullable = false, unique = true, length = 255)
     private String endereco;
+
+    /** V67: remetentes autorizados (enderecos ou {@code @dominio}, separados por virgula); vazio aceita qualquer um. */
+    @Column(name = "remetentes_permitidos", length = 1000)
+    private String remetentesPermitidos;
 }

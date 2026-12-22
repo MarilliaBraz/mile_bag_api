@@ -98,7 +98,13 @@ public class BdoService {
      * {@code BdoEmailListener}, que nao tem um JWT de onde resolve-lo).
      */
     @Transactional
-    public void criarAutomatico(CamposExtraidosBdo camposExtraidos, String textoOriginal) {
+    public boolean criarAutomatico(CamposExtraidosBdo camposExtraidos, String textoOriginal) {
+        // O mesmo telex reenviado, ou relido apos uma queda antes de marcar o e-mail como lido, nao vira outra entrega.
+        String numero = normalizarNumero(camposExtraidos.numero());
+        if (numero != null && !bdoRepository.buscarPorNumeroNormalizado(numero).isEmpty()) {
+            log.warn("BDO {} recebido por e-mail ja existe nesta empresa (tenant {}) - nao criado de novo.", numero, TenantContext.get());
+            return false;
+        }
         Bdo bdo = new Bdo();
         bdo.setOrigem(BdoOrigem.EMAIL_AUTOMATICO);
         bdo.setStatusConferencia(StatusConferencia.CONFIRMADO);
@@ -110,6 +116,7 @@ public class BdoService {
         log.info("BDO {} criado automaticamente por e-mail (tenant {})", salvo.getId(), TenantContext.get());
         // HU32: os motoristas sao avisados depois do commit (NotificadorBdoNovo).
         eventos.publishEvent(new BdoRecebidoPorEmail(salvo.getId(), salvo.getNumero()));
+        return true;
     }
 
     /**
