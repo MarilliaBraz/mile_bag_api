@@ -20,6 +20,8 @@ public final class Papeis {
     // funcionarios; o funcionario registra as bagagens encontradas.
     public static final String ADMINISTRADOR_COMPANHIA = "ADMINISTRADOR_COMPANHIA";
     public static final String FUNCIONARIO_COMPANHIA = "FUNCIONARIO_COMPANHIA";
+    // V68: o sistema da companhia aerea pela API de integracao (chave de API, nunca JWT de usuario).
+    public static final String INTEGRACAO_COMPANHIA = "INTEGRACAO_COMPANHIA";
 
     private Papeis() {
     }

@@ -16,3 +16,13 @@ reason = "CVE-2026-47890 (SSE com fragmentos): exige SseEmitter renderizando fra
 id = "GHSA-pc63-qcmh-9cmg"
 effectiveUntil = 2027-06-30
 reason = "CVE-2026-47884 (XsltView): exige XsltView. O Milebag nao usa XSLT nem views."
+
+[[IgnoredVulns]]
+id = "GHSA-qrf8-rpgm-gx6r"
+effectiveUntil = 2027-06-30
+reason = "Matchers EndpointRequest/PathRequest com barra no fim: o Milebag nao usa EndpointRequest nem PathRequest; o SecurityConfig protege as rotas com requestMatchers por padrao de caminho. Sem correcao na linha 3.5."
+
+[[IgnoredVulns]]
+id = "GHSA-53cv-4frm-9p27"
+effectiveUntil = 2027-06-30
+reason = "SameSite perdido no adaptador reativo do Jetty 12: exige WebFlux sobre Jetty. O Milebag usa Spring MVC no Tomcat e nao usa WebFlux nem Jetty."
