@@ -10,6 +10,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import com.marillia.milebag.core.util.IpCliente;
 
@@ -29,6 +30,7 @@ public class ChaveApiAuthenticationFilter extends OncePerRequestFilter {
     static final String CABECALHO = "X-Api-Key";
     static final String ROTAS = "/api/integracao/";
     private static final String TIPO_BASE = "https://milebag.com.br/erros/";
+    private static final UrlPathHelper CAMINHO = new UrlPathHelper();
 
     private final AutenticadorChaveApi autenticador;
 
@@ -38,7 +40,8 @@ public class ChaveApiAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return !request.getRequestURI().substring(request.getContextPath().length()).startsWith(ROTAS);
+        // Caminho decodificado e normalizado, o mesmo que o Spring MVC usa: /api/%69ntegracao tambem passa por aqui.
+        return !CAMINHO.getPathWithinApplication(request).startsWith(ROTAS);
     }
 
     @Override

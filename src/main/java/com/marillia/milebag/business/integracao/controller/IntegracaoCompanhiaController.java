@@ -17,6 +17,7 @@ import com.marillia.milebag.business.encaminhamento.model.EnvioProcessoIntegraca
 import com.marillia.milebag.business.encaminhamento.model.ProcessoIntegracao;
 import com.marillia.milebag.business.encaminhamento.service.EncaminhamentoIntegracaoService;
 import com.marillia.milebag.business.encaminhamento.service.ParceriaEntregaService;
+import com.marillia.milebag.business.integracao.service.LimitadorChamadasIntegracao;
 import com.marillia.milebag.core.config.security.AuthenticatedUser;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,10 +41,13 @@ public class IntegracaoCompanhiaController {
 
     private final EncaminhamentoIntegracaoService service;
     private final ParceriaEntregaService parceriaService;
+    private final LimitadorChamadasIntegracao limitador;
 
-    public IntegracaoCompanhiaController(EncaminhamentoIntegracaoService service, ParceriaEntregaService parceriaService) {
+    public IntegracaoCompanhiaController(EncaminhamentoIntegracaoService service, ParceriaEntregaService parceriaService,
+            LimitadorChamadasIntegracao limitador) {
         this.service = service;
         this.parceriaService = parceriaService;
+        this.limitador = limitador;
     }
 
     @GetMapping("/empresas-entrega")
@@ -58,6 +62,10 @@ public class IntegracaoCompanhiaController {
                     + "processo ja tinha sido enviado (reenvio seguro, nada e duplicado).")
     public ResponseEntity<ProcessoIntegracao> enviar(@RequestBody EnvioProcessoIntegracao envio,
             @AuthenticationPrincipal AuthenticatedUser chave) {
+        long espera = limitador.registrarEnvio(chave.tenantId().toString());
+        if (espera > 0) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", String.valueOf(espera)).build();
+        }
         EncaminhamentoIntegracaoService.ResultadoEnvio resultado = service.enviar(envio, chave.userId());
         return ResponseEntity.status(resultado.criado() ? HttpStatus.CREATED : HttpStatus.OK).body(resultado.processo());
     }

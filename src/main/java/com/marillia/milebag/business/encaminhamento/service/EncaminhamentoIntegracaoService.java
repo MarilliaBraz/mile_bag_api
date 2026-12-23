@@ -94,6 +94,8 @@ public class EncaminhamentoIntegracaoService {
                 "o nome do passageiro");
         String endereco = obrigatorio(primeiro(envio.endereco(), lidos == null ? null : lidos.enderecoEntrega()), 300,
                 "o endereco de entrega");
+        semControle(passageiro, "O nome do passageiro");
+        semControle(endereco, "O endereco");
         String telefone = opcional(primeiro(envio.telefone(), lidos == null ? null : lidos.telefonePassageiro()), TELEFONE,
                 "Telefone invalido.");
         String email = opcional(primeiro(envio.email(), lidos == null ? null : lidos.emailPassageiro()), EMAIL, "E-mail invalido.");
@@ -167,8 +169,8 @@ public class EncaminhamentoIntegracaoService {
 
     /** Processos com etapa ainda nao avisada ao sistema da companhia, de todas as companhias (agendador do aviso). */
     @Transactional(readOnly = true)
-    public List<AvisoPendente> avisosPendentes(Instant agora, int maximoTentativas, int limite) {
-        List<EncaminhamentoEntrega> pendentes = repository.avisosPendentes(agora, maximoTentativas, limite);
+    public List<AvisoPendente> avisosPendentes(Instant agora, int maximoTentativas, int porCompanhia, int limite) {
+        List<EncaminhamentoEntrega> pendentes = repository.avisosPendentes(agora, maximoTentativas, porCompanhia, limite);
         Map<UUID, String> nomes = tenantRepository.findAllById(pendentes.stream().map(EncaminhamentoEntrega::getEmpresaId).distinct().toList())
                 .stream().collect(Collectors.toMap(Tenant::getId, Tenant::getNome, (a, b) -> a));
         return pendentes.stream().map(e -> new AvisoPendente(processo(e, nomes.get(e.getEmpresaId())), e.getAvisoTentativas())).toList();
@@ -180,9 +182,11 @@ public class EncaminhamentoIntegracaoService {
         repository.registrarAvisoEntregue(encaminhamentoId, enviada.name());
     }
 
+    /** Conta a tentativa do aviso que falhou e adia os outros avisos vencidos da mesma companhia para o mesmo horario. */
     @Transactional
-    public void avisoFalhou(UUID encaminhamentoId, Instant proximaTentativa) {
+    public void avisoFalhou(UUID encaminhamentoId, UUID companhiaId, Instant proximaTentativa) {
         repository.registrarAvisoFalhou(encaminhamentoId, proximaTentativa);
+        repository.adiarAvisosDaCompanhia(companhiaId, proximaTentativa);
     }
 
     private EncaminhamentoEntrega ultimo(String processo) {
@@ -218,6 +222,13 @@ public class EncaminhamentoIntegracaoService {
         return new CamposExtraidosBdo(processo, passageiro, endereco, companhia, telefone, email, etiqueta, lidos.tipoProcesso(),
                 lidos.cidade(), lidos.uf(), lidos.cep(), lidos.instrucoesEntrega(), lidos.aeroportoRetirada(), lidos.vooChegada(),
                 lidos.dataEntregaPrevista(), lidos.quantidadeMalas(), lidos.coresBagagem(), lidos.valorInformado());
+    }
+
+    /** O nome e o endereco vao para o e-mail do passageiro: sem quebra de linha nem caractere de controle. */
+    private static void semControle(String valor, String campo) {
+        if (valor.chars().anyMatch(Character::isISOControl)) {
+            throw new RegraNegocioException(campo + " nao pode ter quebra de linha nem caractere de controle.");
+        }
     }
 
     private static String primeiro(String informado, String lido) {

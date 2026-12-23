@@ -138,8 +138,7 @@ public class ChaveApiService implements AutenticadorChaveApi {
     private void registrarUso(ChaveApiCompanhia chave) {
         Instant agora = Instant.now();
         if (chave.getUltimoUsoEm() == null || !agora.isBefore(chave.getUltimoUsoEm().plus(INTERVALO_REGISTRO_USO))) {
-            chave.usada(agora);
-            repository.save(chave);
+            repository.registrarUso(chave.getId(), agora, agora.minus(INTERVALO_REGISTRO_USO));
         }
     }
 

@@ -8,11 +8,13 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.marillia.milebag.business.integracao.model.WebhookCompanhia;
 import com.marillia.milebag.business.integracao.repository.WebhookCompanhiaRepository;
+import com.marillia.milebag.core.exception.ConflitoException;
 import com.marillia.milebag.core.exception.RecursoNaoEncontradoException;
 
 /** V68: o endereco do aviso automatico da companhia e o segredo que assina os avisos. */
@@ -55,7 +57,12 @@ public class WebhookCompanhiaService {
             log.info("Endereco do aviso da companhia {} trocado.", companhiaId);
             return resumo(repository.save(atual.get()), false);
         }
-        WebhookCompanhia novo = repository.save(new WebhookCompanhia(companhiaId, valida, segredoNovo(), usuarioId, agora));
+        WebhookCompanhia novo;
+        try {
+            novo = repository.saveAndFlush(new WebhookCompanhia(companhiaId, valida, segredoNovo(), usuarioId, agora));
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflitoException("O endereco do aviso acabou de ser cadastrado em outra tela: atualize e tente de novo.");
+        }
         log.info("Endereco do aviso da companhia {} cadastrado.", companhiaId);
         return resumo(novo, true);
     }

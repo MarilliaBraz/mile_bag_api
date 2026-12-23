@@ -38,10 +38,11 @@ class AvisoIntegracaoTest {
         assertThatThrownBy(() -> EnderecoAviso.validar("https://sistema.exemplo.com", INTERNO)).isInstanceOf(RegraNegocioException.class);
         assertThatThrownBy(() -> EnderecoAviso.validar("https://localhost/x", PUBLICO)).isInstanceOf(RegraNegocioException.class);
         for (String ip : new String[] {"127.0.0.1", "169.254.169.254", "192.168.1.1", "172.16.0.1", "100.64.0.1", "0.0.0.0", "::1",
-                "fd00::1", "::ffff:10.0.0.1", "2002:a00:1::", "64:ff9b::a9fe:a9fe"}) {
+                "fd00::1", "::ffff:10.0.0.1", "2002:a00:1::", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "::10.0.0.1", "2001:0:4136::1", "fe80::1"}) {
             assertThat(EnderecoAviso.interno(InetAddress.getByName(ip))).as(ip).isTrue();
         }
         assertThat(EnderecoAviso.interno(InetAddress.getByName("8.8.8.8"))).isFalse();
+        assertThat(EnderecoAviso.interno(InetAddress.getByName("2606:4700::1111"))).isFalse();
     }
 
     @Test

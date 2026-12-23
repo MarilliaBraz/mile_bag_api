@@ -32,7 +32,10 @@ public class AgendadorAvisosIntegracao {
     private static final Logger log = LoggerFactory.getLogger(AgendadorAvisosIntegracao.class);
     static final int MAXIMO_TENTATIVAS = 10;
     static final int LOTE = 50;
+    static final int POR_COMPANHIA = 10;
     private static final Duration ESPERA_MAXIMA = Duration.ofHours(6);
+    /** Tempo maximo de um ciclo; o que sobrar vai no proximo. */
+    private static final Duration DURACAO_MAXIMA_CICLO = Duration.ofMinutes(2);
 
     private final EncaminhamentoIntegracaoService encaminhamentos;
     private final WebhookCompanhiaService webhooks;
@@ -53,11 +56,15 @@ public class AgendadorAvisosIntegracao {
             return;
         }
         Instant agora = Instant.now();
-        List<AvisoPendente> pendentes = encaminhamentos.avisosPendentes(agora, MAXIMO_TENTATIVAS, LOTE);
+        List<AvisoPendente> pendentes = encaminhamentos.avisosPendentes(agora, MAXIMO_TENTATIVAS, POR_COMPANHIA, LOTE);
         Map<UUID, Optional<WebhookCompanhia>> porCompanhia = new HashMap<>();
         // Companhia cujo endereco falhou neste ciclo: os outros avisos dela esperam o proximo, sem atrasar as demais.
         Set<UUID> comFalha = new HashSet<>();
+        Instant limiteCiclo = agora.plus(DURACAO_MAXIMA_CICLO);
         for (AvisoPendente pendente : pendentes) {
+            if (Instant.now().isAfter(limiteCiclo)) {
+                break;
+            }
             var processo = pendente.processo();
             if (comFalha.contains(processo.companhiaId())) {
                 continue;
@@ -84,7 +91,7 @@ public class AgendadorAvisosIntegracao {
 
     private void falhou(AvisoPendente pendente, Instant agora) {
         int tentativa = pendente.tentativas() + 1;
-        encaminhamentos.avisoFalhou(pendente.processo().id(), agora.plus(espera(tentativa)));
+        encaminhamentos.avisoFalhou(pendente.processo().id(), pendente.processo().companhiaId(), agora.plus(espera(tentativa)));
         if (tentativa >= MAXIMO_TENTATIVAS) {
             log.warn("Aviso do processo {} desistido apos {} tentativas; a companhia ainda pode consultar a situacao.",
                     pendente.processo().numeroProcesso(), tentativa);

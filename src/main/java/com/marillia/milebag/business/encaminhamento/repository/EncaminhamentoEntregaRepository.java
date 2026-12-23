@@ -20,7 +20,10 @@ public interface EncaminhamentoEntregaRepository extends JpaRepository<Encaminha
 
     Optional<EncaminhamentoEntrega> findByBagagemIdAndCompanhiaIdAndEtapaNot(UUID bagagemId, UUID companhiaId, EtapaEntrega etapa);
 
-    long countByCompanhiaIdAndEtapaIn(UUID companhiaId, Collection<EtapaEntrega> etapas);
+    /** V68: so os encaminhamentos do painel, os mesmos que a lista do painel mostra (a integracao fica de fora). */
+    @Query("SELECT count(e) FROM EncaminhamentoEntrega e WHERE e.companhiaId = :companhiaId AND e.etapa IN :etapas"
+            + " AND e.origem = com.marillia.milebag.business.encaminhamento.model.OrigemEncaminhamento.PAINEL")
+    long countByCompanhiaIdAndEtapaIn(@Param("companhiaId") UUID companhiaId, @Param("etapas") Collection<EtapaEntrega> etapas);
 
     /**
      * Painel de atividades: bagagens registradas da companhia (a RLS de bagagem_encontrada ja filtra) sem encaminhamento
@@ -43,17 +46,31 @@ public interface EncaminhamentoEntregaRepository extends JpaRepository<Encaminha
             UUID companhiaId, String numeroProcesso, OrigemEncaminhamento origem);
 
     /** V68: processos da integracao cuja etapa mudou desde o ultimo aviso e que ja podem ser avisados de novo. */
+    /** No maximo {@code porCompanhia} de cada companhia, para uma companhia com muitos avisos nao ocupar o ciclo. */
     @Query(value = """
-            SELECT e.* FROM encaminhamento_entrega e
-            WHERE e.origem = 'INTEGRACAO' AND e.etapa_avisada IS DISTINCT FROM e.etapa
-              AND e.aviso_tentativas < :maximoTentativas
-              AND (e.aviso_proximo_em IS NULL OR e.aviso_proximo_em <= :agora)
-              AND EXISTS (SELECT 1 FROM webhook_companhia w WHERE w.companhia_id = e.companhia_id)
-            ORDER BY e.atualizado_em
+            SELECT * FROM (
+                SELECT e.*, row_number() OVER (PARTITION BY e.companhia_id ORDER BY e.atualizado_em) AS ordem_companhia
+                FROM encaminhamento_entrega e
+                WHERE e.origem = 'INTEGRACAO' AND e.etapa_avisada IS DISTINCT FROM e.etapa
+                  AND e.aviso_tentativas < :maximoTentativas
+                  AND (e.aviso_proximo_em IS NULL OR e.aviso_proximo_em <= :agora)
+                  AND EXISTS (SELECT 1 FROM webhook_companhia w WHERE w.companhia_id = e.companhia_id)
+            ) pendentes
+            WHERE ordem_companhia <= :porCompanhia
+            ORDER BY atualizado_em
             LIMIT :limite
             """, nativeQuery = true)
-    List<EncaminhamentoEntrega> avisosPendentes(
-            @Param("agora") Instant agora, @Param("maximoTentativas") int maximoTentativas, @Param("limite") int limite);
+    List<EncaminhamentoEntrega> avisosPendentes(@Param("agora") Instant agora, @Param("maximoTentativas") int maximoTentativas,
+            @Param("porCompanhia") int porCompanhia, @Param("limite") int limite);
+
+    /** O endereco da companhia falhou: os outros avisos dela que ja venceram esperam junto, sem gastar tentativa. */
+    @Modifying(clearAutomatically = true)
+    @Query(value = """
+            UPDATE encaminhamento_entrega SET aviso_proximo_em = :proxima
+            WHERE companhia_id = :companhiaId AND origem = 'INTEGRACAO' AND etapa_avisada IS DISTINCT FROM etapa
+              AND (aviso_proximo_em IS NULL OR aviso_proximo_em < :proxima)
+            """, nativeQuery = true)
+    int adiarAvisosDaCompanhia(@Param("companhiaId") UUID companhiaId, @Param("proxima") Instant proxima);
 
     /** V68: o aviso da etapa enviada chegou; so os campos do aviso mudam (a etapa e dos gatilhos). */
     @Modifying(clearAutomatically = true)

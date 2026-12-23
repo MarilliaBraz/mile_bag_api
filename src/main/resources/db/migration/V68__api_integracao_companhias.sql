@@ -16,6 +16,19 @@ CREATE UNIQUE INDEX uk_encaminhamento_integracao_processo ON encaminhamento_entr
 ALTER TABLE encaminhamento_entrega ADD COLUMN etapa_avisada VARCHAR(30);
 ALTER TABLE encaminhamento_entrega ADD COLUMN aviso_tentativas INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE encaminhamento_entrega ADD COLUMN aviso_proximo_em TIMESTAMPTZ;
+-- Etapa nova recomeca as tentativas do aviso: um endereco que ficou fora por horas nao pode calar as etapas seguintes.
+CREATE FUNCTION encaminhamento_recomeca_aviso() RETURNS trigger AS $$
+BEGIN
+    IF NEW.etapa IS DISTINCT FROM OLD.etapa THEN
+        NEW.aviso_tentativas := 0;
+        NEW.aviso_proximo_em := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER trg_encaminhamento_recomeca_aviso
+    BEFORE UPDATE OF etapa ON encaminhamento_entrega
+    FOR EACH ROW EXECUTE FUNCTION encaminhamento_recomeca_aviso();
 CREATE INDEX idx_encaminhamento_aviso_pendente ON encaminhamento_entrega (aviso_proximo_em)
     WHERE origem = 'INTEGRACAO' AND etapa_avisada IS DISTINCT FROM etapa;
 

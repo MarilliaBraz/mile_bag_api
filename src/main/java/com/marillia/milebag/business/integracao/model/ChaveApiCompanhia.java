@@ -68,8 +68,4 @@ public class ChaveApiCompanhia {
             this.revogadaEm = agora;
         }
     }
-
-    public void usada(Instant agora) {
-        this.ultimoUsoEm = agora;
-    }
 }
