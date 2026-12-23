@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.integracao.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
@@ -32,6 +33,7 @@ public class WebhookCompanhiaService {
     private final SecureRandom aleatorio = new SecureRandom();
     private final EnderecoAviso.Resolvedor resolvedor;
 
+    @Autowired
     public WebhookCompanhiaService(WebhookCompanhiaRepository repository) {
         this(repository, EnderecoAviso.DNS);
     }

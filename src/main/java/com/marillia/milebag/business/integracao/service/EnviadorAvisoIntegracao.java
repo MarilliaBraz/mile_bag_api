@@ -1,5 +1,6 @@
 package com.marillia.milebag.business.integracao.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -56,6 +57,7 @@ public class EnviadorAvisoIntegracao {
     private final Transporte transporte;
     private final EnderecoAviso.Resolvedor resolvedor;
 
+    @Autowired
     public EnviadorAvisoIntegracao(ObjectMapper json) {
         this(json, padrao(), EnderecoAviso.DNS);
     }
