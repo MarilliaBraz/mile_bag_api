@@ -3,6 +3,7 @@ package com.marillia.milebag.business.sincronizacao.model;
 import java.util.List;
 import java.util.UUID;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciaInformada;
 import com.marillia.milebag.business.correcao.model.CorrecaoInformada;
 
 /**
@@ -25,5 +26,7 @@ public record PayloadComprovanteRegistrado(
         List<FotoOffline> avarias,
         String observacaoAvaria,
         // V51: correcoes feitas no aparelho antes de finalizar; ausente nos eventos de versoes anteriores.
-        List<CorrecaoInformada> correcoes) {
+        List<CorrecaoInformada> correcoes,
+        // HU40: ausente nos eventos de versoes anteriores do app.
+        List<ConferenciaInformada> conferencias) {
 }

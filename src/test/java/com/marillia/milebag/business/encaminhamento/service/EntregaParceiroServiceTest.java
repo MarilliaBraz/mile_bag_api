@@ -72,6 +72,8 @@ class EntregaParceiroServiceTest {
         when(repository.ultimaOcorrencia(entrega)).thenReturn(List.of());
         when(repository.linkAcompanhamento(entrega)).thenReturn(List.of(UUID.randomUUID()));
         when(acompanhamento.url(any())).thenReturn("https://milebag/acompanhar/x");
+        // HU40: so momento, resultado e hora - nem o motorista nem os numeros chegam a companhia.
+        when(repository.conferencias(bdo)).thenReturn(List.<Object[]>of(new Object[] {"RETIRADA", "DIVERGENTE", agora}));
         UUID fotoAtual = UUID.randomUUID();
         when(rastreabilidade.fotos(entrega)).thenAnswer(chamada -> {
             assertThat(TenantContext.get()).isEqualTo(empresa);
@@ -85,5 +87,6 @@ class EntregaParceiroServiceTest {
         assertThat(resposta.telefonePassageiro()).isEqualTo("62999990000");
         assertThat(resposta.linkAcompanhamento()).isEqualTo("https://milebag/acompanhar/x");
         assertThat(resposta.fotos()).extracting(EntregaParceiroResponse.Foto::id).containsExactly(fotoAtual);
+        assertThat(resposta.conferencias()).containsExactly(new EntregaParceiroResponse.Conferencia("RETIRADA", "DIVERGENTE", agora));
     }
 }

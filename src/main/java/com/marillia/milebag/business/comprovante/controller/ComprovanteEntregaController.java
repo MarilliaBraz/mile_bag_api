@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService;
 import com.marillia.milebag.business.comprovante.model.ComprovanteEntregaResponse;
 import com.marillia.milebag.business.comprovante.service.ComprovanteEntregaService;
 
@@ -32,10 +33,13 @@ public class ComprovanteEntregaController {
     };
 
     private final ComprovanteEntregaService comprovanteEntregaService;
+    private final ConferenciaEtiquetaService conferenciaEtiquetaService;
     private final ObjectMapper objectMapper;
 
-    public ComprovanteEntregaController(ComprovanteEntregaService comprovanteEntregaService, ObjectMapper objectMapper) {
+    public ComprovanteEntregaController(ComprovanteEntregaService comprovanteEntregaService,
+            ConferenciaEtiquetaService conferenciaEtiquetaService, ObjectMapper objectMapper) {
         this.comprovanteEntregaService = comprovanteEntregaService;
+        this.conferenciaEtiquetaService = conferenciaEtiquetaService;
         this.objectMapper = objectMapper;
     }
 
@@ -58,12 +62,14 @@ public class ComprovanteEntregaController {
             @RequestParam(value = "observacaoAvaria", required = false) String observacaoAvaria,
             // V51: correcoes feitas antes de finalizar (JSON), com motivo.
             @RequestParam(value = "correcoes", required = false) String correcoes,
+            // HU40: conferencia da etiqueta de cada mala (JSON).
+            @RequestParam(value = "conferencias", required = false) String conferencias,
             @AuthenticationPrincipal AuthenticatedUser usuario) {
         var resultado = comprovanteEntregaService.registrar(
                 entregaId, foto, identificacaoRecebedor, dataHora, latitude, longitude, idLocal, justificativaDivergencia,
                 new ComprovanteEntregaService.DadosDaEntrega(fotoPorta, tipoRecebedorId, nomeRecebedor, avarias, observacaoAvaria,
                         lerCorrecoes(correcoes)),
-                usuario.userId());
+                usuario.userId(), conferenciaEtiquetaService.ler(conferencias));
         return ResponseEntity.status(resultado.novo() ? HttpStatus.CREATED : HttpStatus.OK).body(ComprovanteEntregaResponse.de(resultado.comprovante()));
     }
 

@@ -39,6 +39,17 @@ public interface EntregaParceiroRepository extends Repository<EncaminhamentoEntr
             """, nativeQuery = true)
     List<Object[]> ultimaOcorrencia(@Param("entregaId") UUID entregaId);
 
+    /**
+     * HU40: conferencia da etiqueta de cada mala do proprio BDO, tambem quando ele viaja como carona. Sem a retirada
+     * descartada. Colunas: momento, resultado, data e hora - nunca o motorista nem os numeros.
+     */
+    @Query(value = """
+            SELECT c.momento, c.resultado, c.data_hora
+            FROM conferencia_etiqueta c LEFT JOIN retirada_bagagem r ON r.id = c.retirada_id
+            WHERE c.bdo_id = :bdoId AND r.descartada_em IS NULL ORDER BY c.data_hora
+            """, nativeQuery = true)
+    List<Object[]> conferencias(@Param("bdoId") UUID bdoId);
+
     /** Contato do passageiro, que so fica no BDO (V45). Colunas: telefone, e-mail. */
     @Query(value = "SELECT telefone_passageiro, email_passageiro FROM bdo WHERE id = :bdoId", nativeQuery = true)
     List<Object[]> contato(@Param("bdoId") UUID bdoId);

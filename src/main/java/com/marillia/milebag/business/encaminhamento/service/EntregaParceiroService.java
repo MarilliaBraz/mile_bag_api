@@ -49,15 +49,19 @@ public class EntregaParceiroService {
         EncaminhamentoEntrega encaminhamento = encaminhamentoAtivo(bagagemId);
         String empresa = tenantRepository.findById(encaminhamento.getEmpresaId()).map(Tenant::getNome).orElse(null);
         if (encaminhamento.getBdoId() == null) {
-            return resposta(encaminhamento, empresa, null, null, null, null, null, List.of());
+            return resposta(encaminhamento, empresa, null, null, null, null, null, List.of(), List.of());
         }
         return naEmpresa(encaminhamento.getEmpresaId(), () -> {
             List<Object[]> contato = repository.contato(encaminhamento.getBdoId());
             String telefone = contato.isEmpty() ? null : new LinhaNativa(contato.get(0)).texto(0);
             String email = contato.isEmpty() ? null : new LinhaNativa(contato.get(0)).texto(1);
+            List<EntregaParceiroResponse.Conferencia> conferencias = repository.conferencias(encaminhamento.getBdoId()).stream()
+                    .map(LinhaNativa::new)
+                    .map(l -> new EntregaParceiroResponse.Conferencia(l.texto(0), l.texto(1), l.instante(2)))
+                    .toList();
             UUID entregaId = repository.entregaDoBdo(encaminhamento.getBdoId()).stream().findFirst().orElse(null);
             if (entregaId == null) {
-                return resposta(encaminhamento, empresa, null, null, telefone, email, null, List.of());
+                return resposta(encaminhamento, empresa, null, null, telefone, email, null, List.of(), conferencias);
             }
             EntregaParceiroResponse.Comprovante comprovante = repository.comprovante(entregaId).stream().map(LinhaNativa::new)
                     .map(l -> new EntregaParceiroResponse.Comprovante(l.instante(0), l.texto(1), l.texto(2), l.decimal(3), l.decimal(4)))
@@ -70,7 +74,7 @@ public class EntregaParceiroService {
                     .filter(foto -> !foto.substituida())
                     .map(foto -> new EntregaParceiroResponse.Foto(foto.id(), foto.tipo(), foto.dataHora()))
                     .toList();
-            return resposta(encaminhamento, empresa, comprovante, tentativa, telefone, email, link, fotos);
+            return resposta(encaminhamento, empresa, comprovante, tentativa, telefone, email, link, fotos, conferencias);
         });
     }
 
@@ -94,9 +98,10 @@ public class EntregaParceiroService {
     }
 
     private static EntregaParceiroResponse resposta(EncaminhamentoEntrega e, String empresa, EntregaParceiroResponse.Comprovante comprovante,
-            EntregaParceiroResponse.Tentativa tentativa, String telefone, String email, String link, List<EntregaParceiroResponse.Foto> fotos) {
+            EntregaParceiroResponse.Tentativa tentativa, String telefone, String email, String link, List<EntregaParceiroResponse.Foto> fotos,
+            List<EntregaParceiroResponse.Conferencia> conferencias) {
         return new EntregaParceiroResponse(e.getEtapa(), empresa, e.getEncaminhadoEm(), e.getColetadoEm(), e.getEntregueEm(),
-                e.getNaoEntregueEm(), comprovante, tentativa, telefone, email, link, fotos);
+                e.getNaoEntregueEm(), comprovante, tentativa, telefone, email, link, fotos, conferencias);
     }
 
     /** Roda a leitura com o tenant da empresa e volta ao da companhia, mesmo se falhar. */

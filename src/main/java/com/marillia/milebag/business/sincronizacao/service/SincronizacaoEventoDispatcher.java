@@ -13,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa;
 import com.marillia.milebag.business.entrega.model.EntregaResponse;
 import com.marillia.milebag.business.entrega.model.JanelaReagendamento;
 import com.marillia.milebag.business.entrega.service.EntregaService;
@@ -180,7 +181,8 @@ public class SincronizacaoEventoDispatcher {
                 evento.idLocal().toString(),
                 payload.justificativaDivergencia(),
                 dados,
-                motoristaId);
+                motoristaId,
+                new ConferenciasDaEtapa(payload.conferencias(), true));
         ComprovanteEntrega comprovante = resultado.comprovante();
         return comprovante.getId();
     }
@@ -225,7 +227,8 @@ public class SincronizacaoEventoDispatcher {
         MultipartFile foto = new ByteArrayMultipartFile("foto", payload.nomeArquivo(), decodificar(payload.fotoBase64()));
         return retiradaBagagemService.registrar(
                 entregaId, motoristaId, foto, arquivos("avarias", payload.avarias()), payload.latitude(), payload.longitude(),
-                payload.dataHora(), evento.idLocal().toString(), payload.observacaoAvaria()).id();
+                payload.dataHora(), evento.idLocal().toString(), payload.observacaoAvaria(),
+                new ConferenciasDaEtapa(payload.conferencias(), true)).id();
     }
 
     private MultipartFile arquivo(String campo, FotoOffline foto) {

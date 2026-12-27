@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService;
 import com.marillia.milebag.business.retirada.model.RetiradaBagagemResponse;
 import com.marillia.milebag.business.retirada.service.RetiradaBagagemService;
 import com.marillia.milebag.core.config.security.AuthenticatedUser;
@@ -24,9 +25,11 @@ import com.marillia.milebag.core.config.security.AuthenticatedUser;
 public class RetiradaBagagemController {
 
     private final RetiradaBagagemService retiradaBagagemService;
+    private final ConferenciaEtiquetaService conferenciaEtiquetaService;
 
-    public RetiradaBagagemController(RetiradaBagagemService retiradaBagagemService) {
+    public RetiradaBagagemController(RetiradaBagagemService retiradaBagagemService, ConferenciaEtiquetaService conferenciaEtiquetaService) {
         this.retiradaBagagemService = retiradaBagagemService;
+        this.conferenciaEtiquetaService = conferenciaEtiquetaService;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -40,9 +43,12 @@ public class RetiradaBagagemController {
             @RequestParam(value = "dataHora", required = false) String dataHora,
             @RequestParam(value = "idLocal", required = false) String idLocal,
             @RequestParam(value = "observacaoAvaria", required = false) String observacaoAvaria,
+            // HU40: conferencia da etiqueta de cada mala (JSON); ausente em versoes anteriores do app.
+            @RequestParam(value = "conferencias", required = false) String conferencias,
             @AuthenticationPrincipal AuthenticatedUser usuario) {
         return retiradaBagagemService.registrar(
-                entregaId, usuario.userId(), foto, avarias, latitude, longitude, dataHora, idLocal, observacaoAvaria);
+                entregaId, usuario.userId(), foto, avarias, latitude, longitude, dataHora, idLocal, observacaoAvaria,
+                conferenciaEtiquetaService.ler(conferencias));
     }
 
     /** V51: corrigir a retirada antes de iniciar a viagem - foto e/ou avarias, com motivo. */

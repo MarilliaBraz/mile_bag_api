@@ -17,6 +17,8 @@ import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciaEtiqueta;
+import com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService;
 import com.marillia.milebag.business.configuracao.service.BaseAeroportuariaService;
 import com.marillia.milebag.business.basebdo.service.TrocaBaseBdoService;
 import com.marillia.milebag.business.dadosbdo.service.AlteracaoDadosBdoService;
@@ -89,6 +91,7 @@ public class RastreabilidadeEntregaService {
 
     private final AjusteViagemService ajusteViagemService;
     private final PagamentoMotoristaService pagamentoMotoristaService;
+    private final ConferenciaEtiquetaService conferenciaEtiquetaService;
 
     public RastreabilidadeEntregaService(
             EntregaService entregaService,
@@ -109,7 +112,9 @@ public class RastreabilidadeEntregaService {
             TrocaBaseBdoService trocaBaseBdoService,
             AlteracaoDadosBdoService alteracaoDadosBdoService,
             AjusteViagemService ajusteViagemService,
-            PagamentoMotoristaService pagamentoMotoristaService) {
+            PagamentoMotoristaService pagamentoMotoristaService,
+            ConferenciaEtiquetaService conferenciaEtiquetaService) {
+        this.conferenciaEtiquetaService = conferenciaEtiquetaService;
         this.pagamentoMotoristaService = pagamentoMotoristaService;
         this.alteracaoDadosBdoService = alteracaoDadosBdoService;
         this.ajusteViagemService = ajusteViagemService;
@@ -140,10 +145,12 @@ public class RastreabilidadeEntregaService {
         List<Bdo> semEntrega = status == null || status == EntregaStatus.AGUARDANDO_ATRIBUICAO ? bdoService.listarSemEntrega() : List.of();
         Set<UUID> caronas = bagagemCaronaService.bdosQueSaoCarona(semEntrega.stream().map(Bdo::getId).toList());
         Set<UUID> corrigidas = correcaoEntregaService.entregasCorrigidas(entregas.stream().map(Entrega::getId).toList());
+        Set<UUID> divergentes = conferenciaEtiquetaService.entregasComDivergencia(entregas.stream().map(Entrega::getId).toList());
         Map<UUID, String> bases = codigosDasBases();
         List<EntregaGestaoResponse> linhas = Stream.concat(
                         entregas.stream().map(entrega -> comBase(resumo(entrega, bdos.get(entrega.getBdoId()), nomes,
-                                corrigidas.contains(entrega.getId())), bdos.get(entrega.getBdoId()), bases)),
+                                corrigidas.contains(entrega.getId()), divergentes.contains(entrega.getId())),
+                                bdos.get(entrega.getBdoId()), bases)),
                         semEntrega.stream().map(bdo -> comBase(resumoSemEntrega(bdo, caronas.contains(bdo.getId())), bdo, bases)))
                 .sorted(Comparator.comparing(EntregaGestaoResponse::atualizadoEm, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
@@ -186,11 +193,13 @@ public class RastreabilidadeEntregaService {
         Set<UUID> comEntrega = entregas.stream().map(Entrega::getBdoId).collect(Collectors.toSet());
         Map<UUID, LocalDate> pagas = pagamentoMotoristaService.pagasEntre(entregas.stream().map(Entrega::getId).toList());
         Set<UUID> corrigidas = correcaoEntregaService.entregasCorrigidas(entregas.stream().map(Entrega::getId).toList());
+        Set<UUID> divergentes = conferenciaEtiquetaService.entregasComDivergencia(entregas.stream().map(Entrega::getId).toList());
         List<UUID> semEntrega = bdoIds.stream().filter(id -> !comEntrega.contains(id)).toList();
         Set<UUID> caronas = bagagemCaronaService.bdosQueSaoCarona(semEntrega);
         return Stream.concat(
                         entregas.stream().map(entrega -> comPagamento(comBase(resumo(entrega, bdos.get(entrega.getBdoId()), nomes,
-                                corrigidas.contains(entrega.getId())), bdos.get(entrega.getBdoId()), bases), pagas.get(entrega.getId()))),
+                                corrigidas.contains(entrega.getId()), divergentes.contains(entrega.getId())),
+                                bdos.get(entrega.getBdoId()), bases), pagas.get(entrega.getId()))),
                         semEntrega.stream().map(bdos::get).filter(java.util.Objects::nonNull)
                                 .map(bdo -> comBase(resumoSemEntrega(bdo, caronas.contains(bdo.getId())), bdo, bases)))
                 .sorted(Comparator.comparing(EntregaGestaoResponse::atualizadoEm, Comparator.nullsLast(Comparator.reverseOrder())))
@@ -200,7 +209,7 @@ public class RastreabilidadeEntregaService {
     private static EntregaGestaoResponse comPagamento(EntregaGestaoResponse linha, LocalDate pagoEm) {
         return new EntregaGestaoResponse(linha.entregaId(), linha.bdoId(), linha.bagagemCarona(), linha.status(), linha.bdoNumero(),
                 linha.passageiroNome(), linha.endereco(), linha.motoristaNome(), linha.atualizadoEm(), linha.corrigida(),
-                linha.baseCodigo(), linha.mesmoEnderecoQue(), pagoEm);
+                linha.baseCodigo(), linha.mesmoEnderecoQue(), pagoEm, linha.etiquetaDivergente());
     }
 
     /**
@@ -237,7 +246,7 @@ public class RastreabilidadeEntregaService {
     private static EntregaGestaoResponse comOutros(EntregaGestaoResponse linha, List<String> outros) {
         return new EntregaGestaoResponse(linha.entregaId(), linha.bdoId(), linha.bagagemCarona(), linha.status(), linha.bdoNumero(),
                 linha.passageiroNome(), linha.endereco(), linha.motoristaNome(), linha.atualizadoEm(), linha.corrigida(),
-                linha.baseCodigo(), outros, linha.pagoEm());
+                linha.baseCodigo(), outros, linha.pagoEm(), linha.etiquetaDivergente());
     }
 
     @Transactional(readOnly = true)
@@ -317,9 +326,15 @@ public class RastreabilidadeEntregaService {
             eventos.add(new EventoRastreabilidade(TipoEventoRastreabilidade.CORRECAO, correcao.getDataHora(),
                     nome(correcao.getCorrigidoPor(), nomes), correcao.getEtapa().name(), detalheDaCorrecao(correcao)));
         }
+        for (ConferenciaEtiqueta conferencia : conferenciaEtiquetaService.listarPorEntrega(entregaId)) {
+            eventos.add(new EventoRastreabilidade(TipoEventoRastreabilidade.ETIQUETA_CONFERIDA, conferencia.getDataHora(),
+                    nome(conferencia.getMotoristaId(), nomes), conferencia.getMomento() + "_" + conferencia.getResultado(),
+                    conferencia.descricao()));
+        }
         eventos.sort(Comparator.comparing(EventoRastreabilidade::dataHora, Comparator.nullsLast(Comparator.naturalOrder())));
         return new HistoricoEntregaResponse(
-                resumo(entrega, bdoService.buscarPorId(entrega.getBdoId()).orElse(null), nomes, !correcoes.isEmpty()), eventos,
+                resumo(entrega, bdoService.buscarPorId(entrega.getBdoId()).orElse(null), nomes, !correcoes.isEmpty(),
+                        conferenciaEtiquetaService.entregasComDivergencia(List.of(entregaId)).contains(entregaId)), eventos,
                 quilometragem);
     }
 
@@ -376,7 +391,7 @@ public class RastreabilidadeEntregaService {
         String codigo = bdo == null || bdo.getBaseId() == null ? null : bases.get(bdo.getBaseId());
         return new EntregaGestaoResponse(linha.entregaId(), linha.bdoId(), linha.bagagemCarona(), linha.status(), linha.bdoNumero(),
                 linha.passageiroNome(), linha.endereco(), linha.motoristaNome(), linha.atualizadoEm(), linha.corrigida(), codigo,
-                linha.mesmoEnderecoQue(), linha.pagoEm());
+                linha.mesmoEnderecoQue(), linha.pagoEm(), linha.etiquetaDivergente());
     }
 
     /** "Motivo: Foto errada. Antes: ... Depois: ... (complemento)". */
@@ -393,7 +408,8 @@ public class RastreabilidadeEntregaService {
         return detalhe.toString();
     }
 
-    private EntregaGestaoResponse resumo(Entrega entrega, Bdo bdo, Map<UUID, String> nomes, boolean corrigida) {
+    private EntregaGestaoResponse resumo(Entrega entrega, Bdo bdo, Map<UUID, String> nomes, boolean corrigida,
+            boolean etiquetaDivergente) {
         return new EntregaGestaoResponse(
                 entrega.getId(),
                 entrega.getBdoId(),
@@ -407,7 +423,8 @@ public class RastreabilidadeEntregaService {
                 corrigida,
                 null,
                 List.of(),
-                null);
+                null,
+                etiquetaDivergente);
     }
 
     private static EntregaGestaoResponse resumoSemEntrega(Bdo bdo, boolean bagagemCarona) {
@@ -424,7 +441,8 @@ public class RastreabilidadeEntregaService {
                 false,
                 null,
                 List.of(),
-                null);
+                null,
+                false);
     }
 
     /** Nome para exibir, consultado uma vez por pessoa na mesma resposta. */
