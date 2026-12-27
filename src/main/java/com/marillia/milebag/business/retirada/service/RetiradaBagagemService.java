@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa;
+import com.marillia.milebag.business.conferencia.model.MomentoConferencia;
+import com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService;
 import com.marillia.milebag.business.correcao.model.EtapaCorrecao;
 import com.marillia.milebag.business.correcao.model.MomentoCorrecao;
 import com.marillia.milebag.business.correcao.service.CorrecaoEntregaService;
@@ -45,6 +48,7 @@ public class RetiradaBagagemService {
     private final EntregaService entregaService;
     private final FotoEntregaService fotoEntregaService;
     private final CorrecaoEntregaService correcaoEntregaService;
+    private final ConferenciaEtiquetaService conferenciaEtiquetaService;
     /** Mesma data de corte do comprovante (R): ate la, viagens antigas da fila offline iniciam sem retirada. */
     private final Instant transicaoAte;
 
@@ -53,18 +57,20 @@ public class RetiradaBagagemService {
             EntregaService entregaService,
             FotoEntregaService fotoEntregaService,
             CorrecaoEntregaService correcaoEntregaService,
+            ConferenciaEtiquetaService conferenciaEtiquetaService,
             @Value("${milebag.comprovante.formato-antigo-aceito-ate:2026-12-01T03:00:00Z}") Instant transicaoAte) {
         this.retiradaBagagemRepository = retiradaBagagemRepository;
         this.entregaService = entregaService;
         this.fotoEntregaService = fotoEntregaService;
         this.correcaoEntregaService = correcaoEntregaService;
+        this.conferenciaEtiquetaService = conferenciaEtiquetaService;
         this.transicaoAte = transicaoAte;
     }
 
     @Transactional
     public RetiradaBagagemResponse registrar(
             UUID entregaId, UUID motoristaId, MultipartFile foto, List<MultipartFile> avarias, Double latitude, Double longitude,
-            String dataHoraTexto, String idLocal, String observacaoAvaria) {
+            String dataHoraTexto, String idLocal, String observacaoAvaria, ConferenciasDaEtapa conferencias) {
         Entrega entrega = entregaService.buscarPorId(entregaId)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Entrega nao encontrada."));
         EntregaService.exigirNaoCancelada(entrega);
@@ -104,6 +110,7 @@ public class RetiradaBagagemService {
         fotoEntregaService.salvarDaRetirada(entregaId, retirada.getId(), TipoFotoEntrega.RETIRADA, foto, dataHora);
         fotosAvaria.forEach(avaria -> fotoEntregaService.salvarDaRetirada(entregaId, retirada.getId(), TipoFotoEntrega.AVARIA_RETIRADA, avaria, dataHora));
 
+        conferenciaEtiquetaService.registrar(entrega, MomentoConferencia.RETIRADA, retirada.getId(), motoristaId, conferencias, dataHora);
         log.info("Retirada {} da entrega {} registrada pelo motorista {} ({} foto(s) de avaria).",
                 retirada.getId(), entregaId, motoristaId, fotosAvaria.size());
         return RetiradaBagagemResponse.de(retirada);

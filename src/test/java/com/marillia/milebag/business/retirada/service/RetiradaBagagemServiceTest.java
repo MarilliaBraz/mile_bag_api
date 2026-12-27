@@ -21,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa;
 import com.marillia.milebag.business.entrega.model.Entrega;
 import com.marillia.milebag.business.entrega.model.EntregaStatus;
 import com.marillia.milebag.business.entrega.service.EntregaService;
@@ -43,6 +44,9 @@ class RetiradaBagagemServiceTest {
     @Mock
     private com.marillia.milebag.business.correcao.service.CorrecaoEntregaService correcaoEntregaService;
 
+    @Mock
+    private com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService conferenciaEtiquetaService;
+
     private RetiradaBagagemService retiradaBagagemService;
 
     @org.junit.jupiter.api.BeforeEach
@@ -51,7 +55,8 @@ class RetiradaBagagemServiceTest {
     }
 
     private RetiradaBagagemService servico(Instant transicaoAte) {
-        return new RetiradaBagagemService(retiradaBagagemRepository, entregaService, fotoEntregaService, correcaoEntregaService, transicaoAte);
+        return new RetiradaBagagemService(retiradaBagagemRepository, entregaService, fotoEntregaService, correcaoEntregaService,
+                conferenciaEtiquetaService, transicaoAte);
     }
 
     private final UUID entregaId = UUID.randomUUID();
@@ -83,7 +88,7 @@ class RetiradaBagagemServiceTest {
         var avaria = new MockMultipartFile("avarias", "a.jpg", "image/jpeg", new byte[] {3});
 
         var resposta = retiradaBagagemService.registrar(
-                entregaId, motorista, foto, List.of(avaria), -16.63, -49.22, "2026-11-21T10:00:00Z", "local-1", " roda quebrada ");
+                entregaId, motorista, foto, List.of(avaria), -16.63, -49.22, "2026-11-21T10:00:00Z", "local-1", " roda quebrada ", ConferenciasDaEtapa.NENHUMA);
 
         ArgumentCaptor<RetiradaBagagem> salva = ArgumentCaptor.forClass(RetiradaBagagem.class);
         verify(retiradaBagagemRepository).saveAndFlush(salva.capture());
@@ -102,7 +107,7 @@ class RetiradaBagagemServiceTest {
         entrega(EntregaStatus.ATRIBUIDA, motorista);
         salvarDevolvendoComId();
 
-        var resposta = retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null);
+        var resposta = retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA);
 
         assertThat(resposta.comLocalizacao()).isFalse();
     }
@@ -111,7 +116,7 @@ class RetiradaBagagemServiceTest {
     void fotoEObrigatoria() {
         entrega(EntregaStatus.ATRIBUIDA, motorista);
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, null, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, null, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(RegraNegocioException.class).hasMessageContaining("foto");
         verify(retiradaBagagemRepository, never()).saveAndFlush(any());
     }
@@ -120,7 +125,7 @@ class RetiradaBagagemServiceTest {
     void soOMotoristaResponsavel() {
         entrega(EntregaStatus.ATRIBUIDA, UUID.randomUUID());
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class);
         verifyNoInteractions(fotoEntregaService);
     }
@@ -129,7 +134,7 @@ class RetiradaBagagemServiceTest {
     void soAntesDeIniciarAViagem() {
         entrega(EntregaStatus.EM_ANDAMENTO, motorista);
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class);
     }
 
@@ -137,7 +142,7 @@ class RetiradaBagagemServiceTest {
     void entregaCanceladaMostraAMensagemDaEmpresa() {
         entrega(EntregaStatus.CANCELADA, null);
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class).hasMessage(EntregaService.MENSAGEM_CANCELADA);
     }
 
@@ -147,7 +152,7 @@ class RetiradaBagagemServiceTest {
         when(retiradaBagagemRepository.findFirstByEntregaIdAndMotoristaIdAndTrajetoIdIsNullAndDescartadaEmIsNullOrderByDataHoraDesc(entregaId, motorista))
                 .thenReturn(Optional.of(new RetiradaBagagem(entregaId, motorista, null, null, null, Instant.now(), false, null)));
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class);
     }
 
@@ -159,7 +164,7 @@ class RetiradaBagagemServiceTest {
         existente.setId(UUID.randomUUID());
         when(retiradaBagagemRepository.findByEntregaIdAndIdLocal(entregaId, "local-1")).thenReturn(Optional.of(existente));
 
-        var resposta = retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, "local-1", null);
+        var resposta = retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, "local-1", null, ConferenciasDaEtapa.NENHUMA);
 
         assertThat(resposta.id()).isEqualTo(existente.getId());
         verifyNoInteractions(fotoEntregaService);
@@ -220,7 +225,7 @@ class RetiradaBagagemServiceTest {
         when(retiradaBagagemRepository.saveAndFlush(any(RetiradaBagagem.class)))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_retirada_bagagem_pendente"));
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, null, null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class);
         verifyNoInteractions(fotoEntregaService);
     }
@@ -232,7 +237,7 @@ class RetiradaBagagemServiceTest {
         RetiradaBagagem deOutro = new RetiradaBagagem(entregaId, UUID.randomUUID(), null, null, null, Instant.now(), true, "local-x");
         when(retiradaBagagemRepository.findByEntregaIdAndIdLocal(entregaId, "local-x")).thenReturn(Optional.of(deOutro));
 
-        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, "local-x", null))
+        assertThatThrownBy(() -> retiradaBagagemService.registrar(entregaId, motorista, foto, null, null, null, null, "local-x", null, ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ConflitoException.class);
     }
 

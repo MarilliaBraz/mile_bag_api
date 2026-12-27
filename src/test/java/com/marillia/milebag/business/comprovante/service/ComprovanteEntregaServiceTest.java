@@ -59,6 +59,9 @@ class ComprovanteEntregaServiceTest {
     @Mock
     private com.marillia.milebag.business.correcao.service.CorrecaoEntregaService correcaoEntregaService;
 
+    @Mock
+    private com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService conferenciaEtiquetaService;
+
     private final UUID entregaId = UUID.randomUUID();
     private final UUID tipoId = UUID.randomUUID();
     private final MockMultipartFile fotoBdo = foto("bdo.jpg");
@@ -68,7 +71,7 @@ class ComprovanteEntregaServiceTest {
     private ComprovanteEntregaService servico(Instant formatoAntigoAceitoAte) {
         return new ComprovanteEntregaService(
                 comprovanteEntregaRepository, entregaService, viagemService, mensagemService,
-                fotoEntregaService, motivoOcorrenciaService, correcaoEntregaService, formatoAntigoAceitoAte);
+                fotoEntregaService, motivoOcorrenciaService, correcaoEntregaService, conferenciaEtiquetaService, formatoAntigoAceitoAte);
     }
 
     private ComprovanteEntregaService servicoAtual() {
@@ -113,7 +116,8 @@ class ComprovanteEntregaServiceTest {
     }
 
     private ComprovanteEntregaService.ComprovanteEntregaResultado registrar(ComprovanteEntregaService servico, DadosDaEntrega dados) {
-        return servico.registrar(entregaId, fotoBdo, null, Instant.now().toString(), -16.6, -49.2, "id-local", null, dados, MOTORISTA);
+        return servico.registrar(entregaId, fotoBdo, null, Instant.now().toString(), -16.6, -49.2, "id-local", null, dados, MOTORISTA,
+                com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa.NENHUMA);
     }
 
     private static final UUID MOTORISTA = UUID.randomUUID();
@@ -130,7 +134,8 @@ class ComprovanteEntregaServiceTest {
         when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(doMotorista()));
 
         assertThatThrownBy(() -> servicoAtual().registrar(entregaId, fotoBdo, null, Instant.now().toString(), -16.6, -49.2, "id-local", null,
-                new DadosDaEntrega(fotoPorta, tipoId, "Ana", List.of(), null), UUID.randomUUID()))
+                new DadosDaEntrega(fotoPorta, tipoId, "Ana", List.of(), null), UUID.randomUUID(),
+                com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(com.marillia.milebag.core.exception.AcessoNegadoException.class);
         verify(fotoEntregaService, never()).gravarArquivo(any());
     }
@@ -206,7 +211,8 @@ class ComprovanteEntregaServiceTest {
         entregaLivreParaRegistrar();
 
         var resultado = servico(Instant.now().plus(7, ChronoUnit.DAYS)).registrar(
-                entregaId, fotoBdo, "Fulano de Tal", Instant.now().toString(), -16.6, -49.2, "id-local", null, null, MOTORISTA);
+                entregaId, fotoBdo, "Fulano de Tal", Instant.now().toString(), -16.6, -49.2, "id-local", null, null, MOTORISTA,
+                com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa.NENHUMA);
 
         assertThat(resultado.comprovante().getIdentificacaoRecebedor()).isEqualTo("Fulano de Tal");
         verify(fotoEntregaService, never()).salvarDoComprovante(any(), any(), any(), any(), any());
@@ -217,7 +223,8 @@ class ComprovanteEntregaServiceTest {
     void formatoAntigoDepoisDaDataDeCortePedeParaAtualizarOApp() throws Exception {
         entregaLivreParaValidar();
         assertThatThrownBy(() -> servicoAtual().registrar(
-                entregaId, fotoBdo, "Fulano", Instant.now().toString(), -16.6, -49.2, "id-local", null, DadosDaEntrega.FORMATO_ANTIGO, MOTORISTA))
+                entregaId, fotoBdo, "Fulano", Instant.now().toString(), -16.6, -49.2, "id-local", null, DadosDaEntrega.FORMATO_ANTIGO, MOTORISTA,
+                com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa.NENHUMA))
                 .isInstanceOf(ComprovanteIncompletoException.class).hasMessageContaining("Atualize o aplicativo");
         verify(comprovanteEntregaRepository, never()).save(any());
     }
@@ -326,7 +333,8 @@ class ComprovanteEntregaServiceTest {
                 com.marillia.milebag.business.correcao.model.EtapaCorrecao.FOTO_PORTA, UUID.randomUUID(), null, "foto anterior", "foto nova", null));
 
         servicoAtual().registrar(entregaId, fotoBdo, null, Instant.now().toString(), -16.6, -49.2, "id-local", null,
-                new DadosDaEntrega(fotoPorta, tipoId, "Ana", List.of(), null, correcoes), motoristaCorrecao);
+                new DadosDaEntrega(fotoPorta, tipoId, "Ana", List.of(), null, correcoes), motoristaCorrecao,
+                com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa.NENHUMA);
 
         verify(correcaoEntregaService).registrarDoFluxo(eq(entregaId), eq(motoristaCorrecao), eq(correcoes), any());
     }

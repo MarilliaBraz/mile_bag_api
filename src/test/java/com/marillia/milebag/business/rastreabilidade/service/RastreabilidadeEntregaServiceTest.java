@@ -16,6 +16,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciaEtiqueta;
+import com.marillia.milebag.business.conferencia.model.MomentoConferencia;
+import com.marillia.milebag.business.conferencia.model.MotivoConferencia;
+import com.marillia.milebag.business.conferencia.model.OrigemConferencia;
+import com.marillia.milebag.business.conferencia.model.ResultadoConferencia;
 import com.marillia.milebag.business.bdo.model.Bdo;
 import com.marillia.milebag.business.bdo.model.BdoOrigem;
 import com.marillia.milebag.business.bdo.service.BdoService;
@@ -82,6 +87,8 @@ class RastreabilidadeEntregaServiceTest {
     private com.marillia.milebag.business.basebdo.service.TrocaBaseBdoService trocaBaseBdoService;
     @Mock
     private com.marillia.milebag.business.pagamento.service.PagamentoMotoristaService pagamentoMotoristaService;
+    @Mock
+    private com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService conferenciaEtiquetaService;
     @InjectMocks
     private RastreabilidadeEntregaService rastreabilidadeEntregaService;
 
@@ -288,6 +295,32 @@ class RastreabilidadeEntregaServiceTest {
     }
 
     /** Item 9: o historico traz o km calculado, o percorrido e o pago de cada viagem encerrada. */
+    @Test
+    void historicoMostraAEtiquetaDivergenteComOsNumerosEOMotivo() {
+        UUID entregaId = UUID.randomUUID();
+        UUID ana = UUID.randomUUID();
+        Entrega entrega = new Entrega();
+        entrega.setId(entregaId);
+        entrega.setBdoId(UUID.randomUUID());
+        when(entregaService.buscarPorId(entregaId)).thenReturn(Optional.of(entrega));
+        when(usuarioConsultaService.nomeParaExibicao(ana)).thenReturn(Optional.of("Ana"));
+        when(conferenciaEtiquetaService.entregasComDivergencia(List.of(entregaId))).thenReturn(java.util.Set.of(entregaId));
+        when(conferenciaEtiquetaService.listarPorEntrega(entregaId)).thenReturn(List.of(new ConferenciaEtiqueta(
+                entregaId, entrega.getBdoId(), ana, MomentoConferencia.RETIRADA, UUID.randomUUID(),
+                new ConferenciaEtiqueta.Avaliacao("LA123456", "0957999999", OrigemConferencia.CODIGO_BARRAS, ResultadoConferencia.DIVERGENTE,
+                        MotivoConferencia.ETIQUETA_REENVIO, null),
+                Instant.parse("2026-12-26T10:00:00Z"))));
+
+        HistoricoEntregaResponse historico = rastreabilidadeEntregaService.historico(entregaId);
+
+        assertThat(historico.entrega().etiquetaDivergente()).isTrue();
+        EventoRastreabilidade evento = historico.eventos().stream()
+                .filter(e -> e.tipo() == TipoEventoRastreabilidade.ETIQUETA_CONFERIDA).findFirst().orElseThrow();
+        assertThat(evento.descricao()).isEqualTo("RETIRADA_DIVERGENTE");
+        assertThat(evento.detalhe()).contains("LA123456", "0957999999", "Motivo");
+        assertThat(evento.motoristaNome()).isEqualTo("Ana");
+    }
+
     @Test
     void historicoMostraOKmCalculadoPercorridoEPago() {
         UUID entregaId = UUID.randomUUID();

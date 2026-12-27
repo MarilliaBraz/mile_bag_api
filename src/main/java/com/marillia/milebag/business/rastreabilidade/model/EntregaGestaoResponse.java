@@ -29,5 +29,7 @@ public record EntregaGestaoResponse(
         /** Item 8: numeros dos outros BDOs em aberto que vao para o mesmo endereco (vazio se nenhum). */
         List<String> mesmoEnderecoQue,
         /** V60: dia em que a empresa pagou esta entrega ao motorista (so na busca pelo numero; a paga sai da lista). */
-        LocalDate pagoEm) {
+        LocalDate pagoEm,
+        /** HU40: alguma etiqueta lida na retirada ou na entrega nao e a do BDO (o detalhe esta no historico). */
+        boolean etiquetaDivergente) {
 }

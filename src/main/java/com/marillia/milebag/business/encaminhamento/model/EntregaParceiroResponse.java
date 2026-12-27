@@ -20,7 +20,12 @@ public record EntregaParceiroResponse(
         String telefonePassageiro,
         String emailPassageiro,
         String linkAcompanhamento,
-        List<Foto> fotos) {
+        List<Foto> fotos,
+        /** HU40: resultado da conferencia da etiqueta de cada mala, sem o motorista. */
+        List<Conferencia> conferencias) {
+
+    public record Conferencia(String momento, String resultado, Instant dataHora) {
+    }
 
     public record Comprovante(Instant dataHora, String nomeRecebedor, String tipoRecebedor, Double latitude, Double longitude) {
     }

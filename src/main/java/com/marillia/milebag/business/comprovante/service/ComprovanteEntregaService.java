@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.marillia.milebag.business.conferencia.model.ConferenciasDaEtapa;
+import com.marillia.milebag.business.conferencia.model.MomentoConferencia;
+import com.marillia.milebag.business.conferencia.service.ConferenciaEtiquetaService;
 import com.marillia.milebag.core.exception.RegraNegocioException;
 import com.marillia.milebag.business.entrega.model.EntregaStatus;
 import com.marillia.milebag.business.entrega.model.Entrega;
@@ -58,6 +61,7 @@ public class ComprovanteEntregaService {
     private final FotoEntregaService fotoEntregaService;
     private final MotivoOcorrenciaService motivoOcorrenciaService;
     private final CorrecaoEntregaService correcaoEntregaService;
+    private final ConferenciaEtiquetaService conferenciaEtiquetaService;
     /** V48 (R): ate quando o comprovante sem os dados novos (app antigo ou fila offline de antes) ainda e aceito. */
     private final Instant formatoAntigoAceitoAte;
 
@@ -71,6 +75,7 @@ public class ComprovanteEntregaService {
             FotoEntregaService fotoEntregaService,
             MotivoOcorrenciaService motivoOcorrenciaService,
             CorrecaoEntregaService correcaoEntregaService,
+            ConferenciaEtiquetaService conferenciaEtiquetaService,
             @Value("${milebag.comprovante.formato-antigo-aceito-ate:2026-12-01T03:00:00Z}") Instant formatoAntigoAceitoAte) {
         this.comprovanteEntregaRepository = comprovanteEntregaRepository;
         this.entregaService = entregaService;
@@ -79,6 +84,7 @@ public class ComprovanteEntregaService {
         this.fotoEntregaService = fotoEntregaService;
         this.motivoOcorrenciaService = motivoOcorrenciaService;
         this.correcaoEntregaService = correcaoEntregaService;
+        this.conferenciaEtiquetaService = conferenciaEtiquetaService;
         this.formatoAntigoAceitoAte = formatoAntigoAceitoAte;
     }
 
@@ -141,7 +147,8 @@ public class ComprovanteEntregaService {
             String idLocal,
             String justificativaDivergencia,
             DadosDaEntrega dadosDaEntrega,
-            UUID autorId) {
+            UUID autorId,
+            ConferenciasDaEtapa conferencias) {
         DadosDaEntrega dados = dadosDaEntrega == null ? DadosDaEntrega.FORMATO_ANTIGO : dadosDaEntrega;
 
         // V47: a entrega cancelada pela empresa para antes de gravar a foto (marcarEncerradaComSucesso tambem recusa).
@@ -180,6 +187,8 @@ public class ComprovanteEntregaService {
             validados.avarias().forEach(avaria ->
                     fotoEntregaService.salvarDoComprovante(entregaId, comprovante.getId(), TipoFotoEntrega.AVARIA_ENTREGA, avaria, dataHora));
         }
+
+        conferenciaEtiquetaService.registrar(daEntrega, MomentoConferencia.ENTREGA, comprovante.getId(), autorId, conferencias, dataHora);
 
         // data-model.md, "Fluxo de consolidacao": o comprovante cria o
         // CheckpointGps final e, em seguida, aciona a consolidacao do
