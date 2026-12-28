@@ -5,7 +5,7 @@ Back-end do **Milebag — Gestão de Última Milha de Bagagens**, aplicação Sa
 ## Stack
 
 - **Linguagem:** Java 21 (LTS)
-- **Framework:** Spring Boot 3 (Spring MVC)
+- **Framework:** Spring Boot 4 (Spring MVC)
 - **Persistência:** Spring Data JPA com Hibernate
 - **Banco de dados:** PostgreSQL com PostGIS e Row Level Security (isolamento entre tenants)
 - **Versionamento de banco:** Flyway
