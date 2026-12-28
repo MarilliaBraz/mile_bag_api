@@ -6,6 +6,10 @@ spring:
     scheduling:
       pool:
         size: 3
+  http:
+    converters:
+      # Ponte temporaria com o spring-boot-jackson2 (pom.xml): o JSON da API continua no Jackson 2.
+      preferred-json-mapper: jackson2
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jpa:
